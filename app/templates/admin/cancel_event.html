@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Cancel Event — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <a class="back-link" href="{{ url_for('admin.dashboard') }}">&larr; Back to Admin Dashboard</a>
+
+    <div class="cream-panel" style="max-width: 640px;">
+      <h1 class="display-heading" style="margin-bottom: 0.65rem;">Confirm Event Cancellation</h1>
+      <p style="margin-top: 0;">
+        You are about to cancel <strong>{{ event.title }}</strong> scheduled for
+        <strong>{{ event.date_display }} at {{ event.time_display }} ({{ club.timezone }})</strong>.
+      </p>
+
+      <div class="alert alert-warning" style="margin-bottom: 1.25rem;">
+        Registration will be closed immediately.
+        {% if event.registered_count == 1 %}
+          1 registered participant will receive a cancellation notification, and the event will remain visible as Cancelled in their My Events.
+        {% elif event.registered_count > 1 %}
+          {{ event.registered_count }} registered participants will receive a cancellation notification, and the event will remain visible as Cancelled in their My Events.
+        {% else %}
+          No participants are currently registered for this event.
+        {% endif %}
+      </div>
+
+      <form method="post" action="{{ url_for('admin.cancel_event_view', event_id=event.id) }}" class="form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-group">
+          <label class="form-label" for="reason">Cancellation reason (optional)</label>
+          <textarea
+            class="form-textarea"
+            id="reason"
+            name="reason"
+            maxlength="1000"
+            placeholder="Explain why the event is being cancelled..."
+          >{{ reason }}</textarea>
+          <span class="form-hint">If provided, this reason will be included in notifications and on the event page.</span>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-danger">Confirm Cancellation</button>
+          <a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary">Keep Event</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

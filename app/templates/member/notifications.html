@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}Notifications — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-lime band-tight">
+  <div class="container">
+    <div class="section-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="display-heading">Notifications</h1>
+        <p class="section-subtitle">
+          {% if unread_count == 0 %}
+            You are all caught up. No unread notifications.
+          {% elif unread_count == 1 %}
+            You have 1 unread notification.
+          {% else %}
+            You have {{ unread_count }} unread notifications.
+          {% endif %}
+        </p>
+      </div>
+
+      {% if unread_count > 0 %}
+        <form method="post" action="{{ url_for('member.notifications_mark_all_read') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-primary">Mark All as Read</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="band band-pink band-fill">
+  <div class="container">
+    {% if notifications %}
+      <div class="notification-list">
+        {% for item in notifications %}
+          <article class="notification-item {% if not item.is_read %}unread{% endif %}">
+            <div class="notification-body">
+              <div class="notification-top">
+                <span class="badge {% if item.kind == 'event_cancelled' %}badge-cancelled{% elif item.kind == 'event_updated' %}badge-full{% elif item.kind == 'event_published' %}badge-upcoming{% else %}badge-role{% endif %}">
+                  {{ item.kind_label }}
+                </span>
+                {% if not item.is_read %}
+                  <span class="badge badge-registered">Unread</span>
+                {% else %}
+                  <span class="badge badge-past">Read</span>
+                {% endif %}
+                <span class="notification-time">{{ item.created_at_display }} ({{ club.timezone }})</span>
+              </div>
+              <h2 class="notification-title">{{ item.title }}</h2>
+              <p class="notification-text">{{ item.message }}</p>
+            </div>
+
+            <div class="notification-actions">
+              {% if item.link_url %}
+                <a href="{{ item.link_url }}" class="btn btn-secondary btn-sm">View Event Details</a>
+              {% endif %}
+              {% if not item.is_read %}
+                <form method="post" action="{{ url_for('member.notification_mark_read', notification_id=item.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-primary btn-sm">Mark as Read</button>
+                </form>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h2>No Notifications Yet</h2>
+        <p>You will receive updates here when new events are published, updated, cancelled, or when admins post an announcement.</p>
+        <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-primary">Browse Upcoming Events</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

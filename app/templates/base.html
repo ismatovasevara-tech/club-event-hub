@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ club.name }}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <style>
+    :root {
+      --hc-pink: {{ club.pink_color }};
+      --hc-lime: {{ club.accent_color }};
+      --hc-cream: {{ club.cream_color }};
+      --hc-brown: {{ club.primary_color }};
+      --hc-brown-dark: {{ club.primary_dark_color }};
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container">
+      <div class="header-top">
+        <a class="club-title-link" href="{{ url_for('member.upcoming_events') if current_user else url_for('auth.login') }}">
+          <span class="club-title">{{ club.name }}</span>
+        </a>
+
+        {% if current_user %}
+        <nav class="account-nav-desktop" aria-label="Account navigation">
+          <a href="{{ url_for('auth.profile') }}" class="account-link {% if request.endpoint == 'auth.profile' %}is-active{% endif %}">
+            My Profile
+          </a>
+          <a href="{{ url_for('member.my_events') }}" class="account-link {% if request.endpoint == 'member.my_events' %}is-active{% endif %}">
+            My Events
+          </a>
+          <a href="{{ url_for('member.notifications') }}" class="account-link {% if request.endpoint == 'member.notifications' %}is-active{% endif %}">
+            <span>Notifications</span>
+            {% if unread_notifications > 0 %}
+              <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
+            {% endif %}
+          </a>
+          {% if current_user.role == 'admin' %}
+          <a href="{{ url_for('admin.dashboard') }}" class="account-link account-link-admin {% if request.blueprint == 'admin' %}is-active{% endif %}">
+            Admin Dashboard
+          </a>
+          {% endif %}
+        </nav>
+
+        <button
+          type="button"
+          id="account-menu-toggle"
+          class="menu-toggle-btn"
+          aria-expanded="false"
+          aria-controls="mobile-account-drawer"
+        >
+          <span>Menu</span>
+          {% if unread_notifications > 0 %}
+            <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
+          {% endif %}
+        </button>
+        {% else %}
+        <nav class="guest-nav" aria-label="Account access" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <a href="{{ url_for('auth.login') }}" class="account-link {% if request.endpoint == 'auth.login' %}is-active{% endif %}">
+            Log In
+          </a>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">
+            Create Account
+          </a>
+        </nav>
+        {% endif %}
+      </div>
+
+      {% if current_user %}
+      <nav id="mobile-account-drawer" class="mobile-account-drawer" aria-label="Mobile account navigation">
+        <a href="{{ url_for('auth.profile') }}" class="account-link {% if request.endpoint == 'auth.profile' %}is-active{% endif %}">
+          My Profile
+        </a>
+        <a href="{{ url_for('member.my_events') }}" class="account-link {% if request.endpoint == 'member.my_events' %}is-active{% endif %}">
+          My Events
+        </a>
+        <a href="{{ url_for('member.notifications') }}" class="account-link {% if request.endpoint == 'member.notifications' %}is-active{% endif %}">
+          <span>Notifications</span>
+          {% if unread_notifications > 0 %}
+            <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
+          {% endif %}
+        </a>
+        {% if current_user.role == 'admin' %}
+        <a href="{{ url_for('admin.dashboard') }}" class="account-link account-link-admin {% if request.blueprint == 'admin' %}is-active{% endif %}">
+          Admin Dashboard
+        </a>
+        {% endif %}
+      </nav>
+
+      <nav class="event-tabs-bar" aria-label="Event views">
+        <div class="event-tabs">
+          <a
+            href="{{ url_for('member.upcoming_events') }}"
+            class="event-tab {% if request.endpoint == 'member.upcoming_events' %}is-active{% endif %}"
+            {% if request.endpoint == 'member.upcoming_events' %}aria-current="page"{% endif %}
+          >
+            Upcoming Events
+          </a>
+          <a
+            href="{{ url_for('member.current_events') }}"
+            class="event-tab {% if request.endpoint == 'member.current_events' %}is-active{% endif %}"
+            {% if request.endpoint == 'member.current_events' %}aria-current="page"{% endif %}
+          >
+            Current Events
+          </a>
+          <a
+            href="{{ url_for('member.past_events') }}"
+            class="event-tab {% if request.endpoint == 'member.past_events' %}is-active{% endif %}"
+            {% if request.endpoint == 'member.past_events' %}aria-current="page"{% endif %}
+          >
+            Past Events
+          </a>
+        </div>
+      </nav>
+      {% endif %}
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flash-band">
+        <div class="container">
+          <div class="flash-stack" role="status" aria-live="polite">
+            {% for category, message in messages %}
+              <div class="alert alert-{{ category }}">{{ message }}</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <main id="main-content" class="site-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <span class="footer-brand">{{ club.name }}</span>
+        &nbsp;&middot;&nbsp;
+        <span>{{ club.tagline }}</span>
+      </div>
+      <span>Time zone: {{ club.timezone }} &middot; Prices in {{ club.currency }}</span>
+    </div>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+</body>
+</html>

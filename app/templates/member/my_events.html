@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}My Events — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h1 class="display-heading">My Events</h1>
+        <p class="section-subtitle">
+          Events you have signed up for, including upcoming, past, and cancelled events.
+        </p>
+      </div>
+      <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-secondary">Browse Upcoming Events</a>
+    </div>
+
+    {% if events %}
+      <div class="events-grid">
+        {% for event in events %}
+          <article class="event-card">
+            <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="event-card-media" aria-label="View {{ event.title }}">
+              {% if event.image_url %}
+                <img src="{{ event.image_url }}" alt="{{ event.title }}" loading="lazy">
+              {% else %}
+                <div class="event-placeholder" aria-hidden="true">
+                  <span class="event-placeholder-mark">{{ club.logo_mark }}</span>
+                  <span class="event-placeholder-sub">{{ club.name }}</span>
+                </div>
+              {% endif %}
+            </a>
+
+            <div class="event-card-body">
+              <div class="badge-group">
+                {% if event.display_status == 'Cancelled' %}
+                  <span class="badge badge-cancelled">Cancelled</span>
+                {% elif event.display_status == 'Past' %}
+                  <span class="badge badge-past">Past</span>
+                {% else %}
+                  <span class="badge badge-upcoming">Upcoming</span>
+                {% endif %}
+              </div>
+
+              <h2 class="event-card-title">
+                <a href="{{ url_for('member.event_detail', event_id=event.id) }}">{{ event.title }}</a>
+              </h2>
+
+              {% if event.is_cancelled and event.cancellation_reason %}
+                <div class="alert alert-error" style="padding: 0.65rem 0.85rem; font-size: 0.86rem;">
+                  <strong>Cancellation reason:</strong> {{ event.cancellation_reason }}
+                </div>
+              {% endif %}
+
+              <dl class="event-meta">
+                <div class="event-meta-row">
+                  <dt class="event-meta-label">Date &amp; time</dt>
+                  <dd class="event-meta-value">{{ event.date_display }} &middot; {{ event.time_display }}</dd>
+                </div>
+                <div class="event-meta-row">
+                  <dt class="event-meta-label">Location</dt>
+                  <dd class="event-meta-value">{{ event.location }}</dd>
+                </div>
+                <div class="event-meta-row">
+                  <dt class="event-meta-label">Price</dt>
+                  <dd class="event-meta-value">{{ event.price_display }}</dd>
+                </div>
+              </dl>
+
+              <div class="event-card-actions">
+                <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-primary btn-block">
+                  View Event
+                </a>
+                {% if event.is_upcoming %}
+                  <form method="post" action="{{ url_for('member.event_withdraw', event_id=event.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="return_to" value="my_events">
+                    <button type="submit" class="btn btn-outline-danger btn-block btn-sm">Withdraw</button>
+                  </form>
+                {% endif %}
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h2>You Have Not Signed Up Yet</h2>
+        <p>Explore upcoming club events to reserve your place.</p>
+        <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-primary">Explore Upcoming Events</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

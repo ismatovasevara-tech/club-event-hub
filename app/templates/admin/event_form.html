@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+
+{% block title %}
+  {% if mode == 'edit' %}Edit Event{% else %}Create Event{% endif %} — {{ club.name }}
+{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <a class="back-link" href="{{ url_for('admin.dashboard') }}">&larr; Back to Admin Dashboard</a>
+
+    <div class="section-header">
+      <div>
+        <h1 class="display-heading">
+          {% if mode == 'edit' %}Edit Event{% else %}Create Event{% endif %}
+        </h1>
+        <p class="section-subtitle">
+          {% if mode == 'edit' %}
+            Changes to date, start time, location, or price will notify all confirmed participants.
+          {% else %}
+            Publishing an event will notify all club members with a link to its details.
+          {% endif %}
+        </p>
+      </div>
+    </div>
+
+    <div class="cream-panel" style="max-width: 780px;">
+      {% if errors %}
+        <div class="alert alert-error" role="alert" style="margin-bottom: 1.25rem;">
+          <strong>Please correct the following errors:</strong>
+          <ul>
+            {% for err in errors %}
+              <li>{{ err }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+
+      <form
+        method="post"
+        action="{{ url_for('admin.edit_event_view', event_id=event.id) if mode == 'edit' else url_for('admin.create_event_view') }}"
+        enctype="multipart/form-data"
+        class="form-grid"
+        novalidate
+      >
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-group">
+          <label class="form-label" for="title">Event name <span class="required-mark">*</span></label>
+          <input
+            class="form-input"
+            type="text"
+            id="title"
+            name="title"
+            maxlength="160"
+            value="{{ form_values.title }}"
+            placeholder="e.g., Saturday Morning Run or Watercolor Workshop"
+            required
+          >
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="date">Date <span class="required-mark">*</span></label>
+            <input
+              class="form-input"
+              type="date"
+              id="date"
+              name="date"
+              value="{{ form_values.date }}"
+              required
+            >
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="start_time">Start time ({{ club.timezone }}) <span class="required-mark">*</span></label>
+            <input
+              class="form-input"
+              type="time"
+              id="start_time"
+              name="start_time"
+              value="{{ form_values.start_time }}"
+              required
+            >
+            <span class="form-hint">Must be in the future in {{ club.timezone }} time.</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="location">Location <span class="required-mark">*</span></label>
+          <input
+            class="form-input"
+            type="text"
+            id="location"
+            name="location"
+            maxlength="200"
+            value="{{ form_values.location }}"
+            placeholder="e.g., Main Hall, Room 204, or Central Park Entrance"
+            required
+          >
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="price_uzs">Price in {{ club.currency }} <span class="required-mark">*</span></label>
+            <input
+              class="form-input"
+              type="number"
+              id="price_uzs"
+              name="price_uzs"
+              min="0"
+              step="1"
+              value="{{ form_values.price_uzs }}"
+              required
+            >
+            <span class="form-hint">Enter 0 to display as Free. Prices are informational only.</span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="capacity">Maximum number of participants <span class="required-mark">*</span></label>
+            <input
+              class="form-input"
+              type="number"
+              id="capacity"
+              name="capacity"
+              min="{{ event.registered_count if (mode == 'edit' and event.registered_count > 1) else 1 }}"
+              step="1"
+              value="{{ form_values.capacity }}"
+              required
+            >
+            {% if mode == 'edit' %}
+              <span class="form-hint">Currently {{ event.registered_count }} confirmed participant{% if event.registered_count != 1 %}s{% endif %}. Capacity cannot be reduced below this number.</span>
+            {% else %}
+              <span class="form-hint">Must be a positive whole number.</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="event_image">Event Photo (optional)</label>
+          <div class="upload-preview-row">
+            <div>
+              <input
+                class="file-input"
+                type="file"
+                id="event_image"
+                name="event_image"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                data-preview-target="event-upload-preview"
+              >
+              <div class="form-hint" style="margin-top: 0.4rem;">
+                Landscape photo recommended (JPG, PNG, WebP, or GIF up to 5 MB). If omitted, a branded club placeholder is shown.
+              </div>
+              {% if mode == 'edit' and event and event.image_url %}
+                <label class="checkbox-row">
+                  <input type="checkbox" name="remove_image" value="1">
+                  <span>Remove current event photo</span>
+                </label>
+              {% endif %}
+            </div>
+
+            <div class="upload-preview-box" id="event-upload-preview">
+              {% if mode == 'edit' and event and event.image_url %}
+                <img src="{{ event.image_url }}" alt="Current event photo preview">
+              {% else %}
+                <span>No photo selected</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="description">Description or additional notes (optional)</label>
+          <textarea
+            class="form-textarea"
+            id="description"
+            name="description"
+            maxlength="4000"
+            placeholder="Add agenda details, what to bring, or meeting instructions..."
+          >{{ form_values.description }}</textarea>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">
+            {% if mode == 'edit' %}Save Changes{% else %}Publish Event{% endif %}
+          </button>
+          <a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

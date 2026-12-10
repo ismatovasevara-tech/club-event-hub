@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Log In — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <div class="editorial-split">
+      <div>
+        <h1 class="display-heading">Log In</h1>
+        <p class="section-subtitle" style="margin-bottom: 1.5rem;">
+          Sign in to browse {{ club.name }} events, reserve your place, and stay updated with club announcements.
+        </p>
+
+        <div class="brown-panel">
+          <div style="font-family: var(--font-display); font-weight: 800; font-size: 1.35rem; text-transform: uppercase; margin-bottom: 0.4rem;">
+            {{ club.category }} Club
+          </div>
+          <p style="margin: 0 0 0.75rem; font-size: 0.92rem; opacity: 0.92;">
+            {{ club.tagline }}
+          </p>
+          <div style="font-size: 0.85rem; opacity: 0.85;">
+            Time zone: {{ club.timezone }} &middot; Currency: {{ club.currency }}
+          </div>
+        </div>
+      </div>
+
+      <div class="cream-panel">
+        {% if error_message %}
+          <div class="alert alert-error" role="alert" style="margin-bottom: 1.15rem;">
+            {{ error_message }}
+          </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('auth.login') }}" class="form-grid" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if next_url %}
+            <input type="hidden" name="next" value="{{ next_url }}">
+          {% endif %}
+
+          <div class="form-group">
+            <label class="form-label" for="username">Username</label>
+            <input
+              class="form-input"
+              type="text"
+              id="username"
+              name="username"
+              value="{{ username }}"
+              autocomplete="username"
+              required
+              autofocus
+            >
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="password">Password</label>
+            <input
+              class="form-input"
+              type="password"
+              id="password"
+              name="password"
+              autocomplete="current-password"
+              required
+            >
+          </div>
+
+          <div style="margin-top: 0.35rem;">
+            <button type="submit" class="btn btn-primary btn-block">Log In</button>
+          </div>
+        </form>
+
+        <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1.5px solid rgba(61, 30, 22, 0.16); text-align: center;">
+          <p style="margin: 0 0 0.75rem; font-size: 0.94rem;">
+            New to {{ club.name }}? Register as a member to start signing up for events.
+          </p>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-lime btn-block">Create Account</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

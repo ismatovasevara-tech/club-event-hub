@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: horizon-club-events
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: club-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_PATH
+        value: /var/data/club.db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: CLUB_NAME
+        value: Horizon Club
+      - key: CLUB_CATEGORY
+        value: Community
+      - key: CLUB_TIMEZONE
+        value: Asia/Tashkent
+      - key: CLUB_CURRENCY
+        value: UZS
+      - key: INITIAL_ADMIN_USERNAME
+        sync: false
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false

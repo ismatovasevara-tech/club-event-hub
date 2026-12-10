@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page_title }} — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h1 class="display-heading">{{ page_title }}</h1>
+        <p class="section-subtitle">{{ page_subtitle }}</p>
+      </div>
+      {% if current_user.role == 'admin' and active_nav in ('upcoming', 'current') %}
+        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">Create Event</a>
+      {% endif %}
+    </div>
+
+    {% if events %}
+      <div class="events-grid">
+        {% for event in events %}
+          <article class="event-card">
+            <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="event-card-media" aria-label="View {{ event.title }}">
+              {% if event.image_url %}
+                <img src="{{ event.image_url }}" alt="{{ event.title }}" loading="lazy">
+              {% else %}
+                <div class="event-placeholder" aria-hidden="true">
+                  <span class="event-placeholder-mark">{{ club.logo_mark }}</span>
+                  <span class="event-placeholder-sub">{{ club.name }}</span>
+                </div>
+              {% endif %}
+            </a>
+
+            <div class="event-card-body">
+              {% if event.is_registered or event.is_full or event.is_past %}
+                <div class="badge-group">
+                  {% if event.is_registered %}
+                    <span class="badge badge-registered">Signed Up</span>
+                  {% endif %}
+                  {% if event.is_upcoming and event.is_full %}
+                    <span class="badge badge-full">Full</span>
+                  {% elif event.is_past %}
+                    <span class="badge badge-past">Past</span>
+                  {% endif %}
+                </div>
+              {% endif %}
+
+              <h2 class="event-card-title">
+                <a href="{{ url_for('member.event_detail', event_id=event.id) }}">{{ event.title }}</a>
+              </h2>
+
+              <dl class="event-meta">
+                <div class="event-meta-row">
+                  <dt class="event-meta-label">Date &amp; time</dt>
+                  <dd class="event-meta-value">{{ event.date_display }} &middot; {{ event.time_display }}</dd>
+                </div>
+                <div class="event-meta-row">
+                  <dt class="event-meta-label">Location</dt>
+                  <dd class="event-meta-value">{{ event.location }}</dd>
+                </div>
+                <div class="event-meta-row">
+                  <dt class="event-meta-label">Price</dt>
+                  <dd class="event-meta-value">{{ event.price_display }}</dd>
+                </div>
+                <div class="event-meta-row">
+                  <dt class="event-meta-label">Places</dt>
+                  <dd class="event-meta-value">
+                    {% if event.is_upcoming %}
+                      {{ event.remaining_places }} of {{ event.capacity }} remaining
+                    {% else %}
+                      {{ event.registered_count }} of {{ event.capacity }} attended
+                    {% endif %}
+                  </dd>
+                </div>
+              </dl>
+
+              <div class="event-card-actions">
+                <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-primary btn-block">
+                  View Event
+                </a>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h2>{{ empty_title }}</h2>
+        <p>{{ empty_message }}</p>
+        {% if active_nav in ('past', 'current') %}
+          <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-primary">Browse Upcoming Events</a>
+        {% elif current_user.role == 'admin' %}
+          <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">Publish First Event</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

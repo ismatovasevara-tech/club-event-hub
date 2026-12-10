@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}Create Account — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <div class="editorial-split">
+      <div>
+        <h1 class="display-heading">Create Account</h1>
+        <p class="section-subtitle" style="margin-bottom: 1.5rem;">
+          Join {{ club.name }} as a member to discover upcoming workshops, meetups, and community gatherings.
+        </p>
+
+        <div class="lime-panel">
+          <div style="font-family: var(--font-display); font-weight: 800; font-size: 1.35rem; text-transform: uppercase; margin-bottom: 0.4rem;">
+            Member Benefits
+          </div>
+          <ul style="margin: 0; padding-left: 1.15rem; font-size: 0.93rem; display: grid; gap: 0.35rem;">
+            <li>Reserve spots for upcoming events in one click</li>
+            <li>Track your upcoming, past, and cancelled events</li>
+            <li>Receive instant in-app updates and club announcements</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="cream-panel">
+        {% if errors %}
+          <div class="alert alert-error" role="alert" style="margin-bottom: 1.15rem;">
+            <strong>Please fix the following:</strong>
+            <ul>
+              {% for err in errors %}
+                <li>{{ err }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('auth.register') }}" class="form-grid" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="form-group">
+            <label class="form-label" for="username">Username <span class="required-mark">*</span></label>
+            <input
+              class="form-input"
+              type="text"
+              id="username"
+              name="username"
+              value="{{ username }}"
+              maxlength="64"
+              autocomplete="username"
+              required
+              autofocus
+            >
+            <span class="form-hint">Must be unique across the club.</span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="password">Password <span class="required-mark">*</span></label>
+            <input
+              class="form-input"
+              type="password"
+              id="password"
+              name="password"
+              minlength="6"
+              autocomplete="new-password"
+              required
+            >
+            <span class="form-hint">Must be at least 6 characters long.</span>
+          </div>
+
+          <div style="margin-top: 0.35rem;">
+            <button type="submit" class="btn btn-primary btn-block">Create Account</button>
+          </div>
+        </form>
+
+        <p style="margin: 1.35rem 0 0; text-align: center; font-size: 0.94rem;">
+          Already have an account?
+          <a href="{{ url_for('auth.login') }}" style="font-weight: 700;">Log In</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

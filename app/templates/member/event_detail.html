@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+
+{% block title %}{{ event.title }} — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink {% if current_user.role != 'admin' %}band-fill{% endif %}">
+  <div class="container">
+    <a class="back-link" href="{{ url_for('member.upcoming_events') if event.is_upcoming else url_for('member.past_events') }}">
+      &larr; Back to Events
+    </a>
+
+    <div class="detail-split">
+      <div class="detail-photo-frame">
+        {% if event.image_url %}
+          <img src="{{ event.image_url }}" alt="{{ event.title }}">
+        {% else %}
+          <div class="event-placeholder" aria-hidden="true">
+            <span class="event-placeholder-mark">{{ club.logo_mark }}</span>
+            <span class="event-placeholder-sub">{{ club.name }} &middot; {{ club.category }} Club</span>
+          </div>
+        {% endif %}
+      </div>
+
+      <article class="detail-info-panel">
+        <div class="badge-group">
+          {% if event.display_status == 'Cancelled' %}
+            <span class="badge badge-cancelled">Cancelled</span>
+          {% elif event.display_status == 'Past' %}
+            <span class="badge badge-past">Past</span>
+          {% else %}
+            <span class="badge badge-upcoming">Upcoming</span>
+          {% endif %}
+
+          {% if event.is_registered %}
+            <span class="badge badge-registered">Signed Up</span>
+          {% endif %}
+        </div>
+
+        <h1 class="display-heading">{{ event.title }}</h1>
+
+        {% if event.is_cancelled %}
+          <div class="alert alert-error" role="alert">
+            <strong>This event has been cancelled.</strong>
+            {% if event.cancellation_reason %}
+              <div style="margin-top: 0.25rem;">Reason: {{ event.cancellation_reason }}</div>
+            {% endif %}
+          </div>
+        {% endif %}
+
+        <div class="detail-facts">
+          <div>
+            <div class="fact-label">Date</div>
+            <div class="fact-value">{{ event.date_display }}</div>
+          </div>
+          <div>
+            <div class="fact-label">Start Time</div>
+            <div class="fact-value">{{ event.time_display }} ({{ club.timezone }})</div>
+          </div>
+          <div>
+            <div class="fact-label">Location</div>
+            <div class="fact-value">{{ event.location }}</div>
+          </div>
+          <div>
+            <div class="fact-label">Price</div>
+            <div class="fact-value">{{ event.price_display }}</div>
+          </div>
+        </div>
+
+        <div class="lime-registration-box">
+          <div class="lime-reg-stats">
+            <div>
+              <div class="fact-label">Remaining Places</div>
+              <div class="lime-places-count">
+                {{ event.remaining_places }} of {{ event.capacity }} remaining
+              </div>
+              <div style="font-size: 0.85rem; font-weight: 600; margin-top: 0.2rem;">
+                Confirmed participants: {{ event.registered_count }} / {{ event.capacity }}
+              </div>
+            </div>
+            <div class="lime-price-tag">{{ event.price_display }}</div>
+          </div>
+
+          {% if event.is_cancelled %}
+            <div class="alert alert-error" style="margin: 0;">
+              Registration is closed because this event has been cancelled.
+            </div>
+          {% elif event.is_past %}
+            <div class="alert alert-info" style="margin: 0;">
+              Registration is closed because this event has already started.
+            </div>
+          {% elif event.is_registered %}
+            <div style="font-size: 0.92rem; font-weight: 600;">
+              Your place is reserved and listed in <a href="{{ url_for('member.my_events') }}">My Events</a>. You can withdraw any time before the event starts.
+            </div>
+            <form method="post" action="{{ url_for('member.event_withdraw', event_id=event.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-primary btn-block">Withdraw</button>
+            </form>
+          {% elif event.is_full %}
+            <div class="alert alert-warning" style="margin: 0;">
+              This event is full. No places are remaining.
+            </div>
+            <button type="button" class="btn btn-primary btn-block" disabled>Event Full</button>
+          {% else %}
+            <form method="post" action="{{ url_for('member.event_signup', event_id=event.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-primary btn-block">Sign Up</button>
+            </form>
+          {% endif %}
+        </div>
+
+        <div>
+          <h2 class="display-subheading" style="font-size: 1.45rem; margin-bottom: 0.45rem;">About This Event</h2>
+          {% if event.description %}
+            <p class="description-text">{{ event.description }}</p>
+          {% else %}
+            <p class="description-text" style="color: var(--hc-brown-soft);">
+              No additional description or notes were provided for this event.
+            </p>
+          {% endif %}
+        </div>
+
+        <p class="price-note">
+          Note: Event prices in {{ club.currency }} are informational only. Online payments are not collected on this site.
+        </p>
+      </article>
+    </div>
+  </div>
+</section>
+
+{% if current_user.role == 'admin' %}
+<section class="band band-lime band-tight">
+  <div class="container">
+    <div class="editorial-split">
+      <div>
+        <h2 class="display-subheading">Admin Controls</h2>
+        <p class="section-subtitle" style="margin-bottom: 1.25rem;">
+          Manage this event or review confirmed participants.
+        </p>
+        {% if event.is_upcoming %}
+          <div class="form-actions">
+            <a href="{{ url_for('admin.edit_event_view', event_id=event.id) }}" class="btn btn-primary">Edit Event</a>
+            <a href="{{ url_for('admin.cancel_event_view', event_id=event.id) }}" class="btn btn-outline-danger">Cancel Event</a>
+          </div>
+        {% else %}
+          <p style="font-weight: 600; margin: 0;">Only upcoming scheduled events can be edited or cancelled.</p>
+        {% endif %}
+      </div>
+
+      <div class="cream-panel">
+        <h3 class="display-subheading" style="font-size: 1.5rem; margin-bottom: 0.75rem;">
+          Confirmed Participants ({{ participants|length }})
+        </h3>
+        {% if participants %}
+          <ul style="margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; font-weight: 600;">
+            {% for person in participants %}
+              <li>{{ person.username }} <span style="font-weight: 400; color: var(--hc-brown-soft); font-size: 0.86rem;">&middot; {{ person.registered_at_display }}</span></li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p style="margin: 0; color: var(--hc-brown-soft);">No participants registered yet.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

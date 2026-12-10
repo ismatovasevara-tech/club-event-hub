@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+
+{% block title %}Admin Dashboard — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-brown band-tight">
+  <div class="container">
+    <div class="section-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="display-heading">Admin Dashboard</h1>
+        <p class="section-subtitle">Create, edit, and cancel {{ club.name }} events and send announcements to all members.</p>
+      </div>
+      <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime">Create Event</a>
+    </div>
+  </div>
+</section>
+
+<section class="band band-lime band-tight">
+  <div class="container">
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Upcoming Events</div>
+        <div class="stat-value">{{ upcoming_count }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Past Events</div>
+        <div class="stat-value">{{ past_count }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Cancelled Events</div>
+        <div class="stat-value">{{ cancelled_count }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Registered Accounts</div>
+        <div class="stat-value">{{ member_count }}</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band band-cream">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h2 class="display-subheading">Manage Events</h2>
+        <p class="section-subtitle">All scheduled, completed, and cancelled club events in {{ club.timezone }} time.</p>
+      </div>
+      <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">New Event</a>
+    </div>
+
+    {% if events %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Event Name</th>
+              <th>Date &amp; Time ({{ club.timezone }})</th>
+              <th>Location</th>
+              <th>Price</th>
+              <th>Participants</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for event in events %}
+              <tr>
+                <td>
+                  <div class="table-event-cell">
+                    {% if event.image_url %}
+                      <img src="{{ event.image_url }}" alt="" class="table-thumb">
+                    {% else %}
+                      <span class="table-thumb table-thumb-placeholder" aria-hidden="true">{{ club.logo_mark }}</span>
+                    {% endif %}
+                    <div>
+                      <strong>
+                        <a href="{{ url_for('member.event_detail', event_id=event.id) }}">{{ event.title }}</a>
+                      </strong>
+                      {% if event.is_cancelled and event.cancellation_reason %}
+                        <div style="font-size: 0.82rem; color: var(--hc-danger); margin-top: 0.2rem;">
+                          Reason: {{ event.cancellation_reason }}
+                        </div>
+                      {% endif %}
+                    </div>
+                  </div>
+                </td>
+                <td style="white-space: nowrap;">
+                  <strong>{{ event.date_display }}</strong><br>
+                  <span style="color: var(--hc-brown-soft);">{{ event.time_display }}</span>
+                </td>
+                <td>{{ event.location }}</td>
+                <td style="white-space: nowrap; font-weight: 700;">{{ event.price_display }}</td>
+                <td style="white-space: nowrap; font-weight: 700;">{{ event.registered_count }} / {{ event.capacity }}</td>
+                <td>
+                  {% if event.display_status == 'Cancelled' %}
+                    <span class="badge badge-cancelled">Cancelled</span>
+                  {% elif event.display_status == 'Past' %}
+                    <span class="badge badge-past">Past</span>
+                  {% else %}
+                    <span class="badge badge-upcoming">Upcoming</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="table-actions">
+                    <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm">View</a>
+                    {% if event.is_upcoming %}
+                      <a href="{{ url_for('admin.edit_event_view', event_id=event.id) }}" class="btn btn-primary btn-sm">Edit</a>
+                      <a
+                        href="{{ url_for('admin.cancel_event_view', event_id=event.id) }}"
+                        class="btn btn-outline-danger btn-sm"
+                        data-cancel-trigger
+                        data-cancel-url="{{ url_for('admin.cancel_event_view', event_id=event.id) }}"
+                        data-event-title="{{ event.title }}"
+                        data-participant-count="{{ event.registered_count }}"
+                      >
+                        Cancel
+                      </a>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h2>No Events Created Yet</h2>
+        <p>Publish your first event to notify club members and open registrations.</p>
+        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">Create Event</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="band band-pink" id="announcements">
+  <div class="container">
+    <div class="editorial-split">
+      <div>
+        <h2 class="display-heading">Send Announcement</h2>
+        <p class="section-subtitle" style="margin-bottom: 1.5rem;">
+          Deliver an in-app announcement to every member of {{ club.name }}. Members who are offline will see it next time they sign in.
+        </p>
+
+        {% if announcements %}
+          <h3 class="display-subheading" style="font-size: 1.45rem; margin-bottom: 0.85rem;">Recent Announcements</h3>
+          <div class="notification-list">
+            {% for ann in announcements[:4] %}
+              <div class="cream-panel" style="padding: 1.1rem 1.25rem;">
+                <div class="notification-top">
+                  <span class="badge badge-role">Sent to {{ ann.recipient_count }}</span>
+                  <span class="notification-time">
+                    {{ ann.created_at_display }}
+                    {% if ann.author %}&middot; by {{ ann.author }}{% endif %}
+                  </span>
+                </div>
+                <h4 class="notification-title" style="font-size: 1.2rem;">{{ ann.title }}</h4>
+                <p class="notification-text" style="font-size: 0.9rem;">{{ ann.message }}</p>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="cream-panel">
+        {% if announcement_errors %}
+          <div class="alert alert-error" role="alert" style="margin-bottom: 1.15rem;">
+            <strong>Please fix the following:</strong>
+            <ul>
+              {% for err in announcement_errors %}
+                <li>{{ err }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('admin.send_announcement_view') }}" class="form-grid" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="form-group">
+            <label class="form-label" for="announcement-title">Subject <span class="required-mark">*</span></label>
+            <input
+              class="form-input"
+              type="text"
+              id="announcement-title"
+              name="title"
+              maxlength="160"
+              value="{{ announcement_form.title }}"
+              placeholder="e.g., Schedule update for this weekend"
+              required
+            >
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="announcement-message">Message <span class="required-mark">*</span></label>
+            <textarea
+              class="form-textarea"
+              id="announcement-message"
+              name="message"
+              maxlength="4000"
+              placeholder="Write the message to send to all members..."
+              required
+            >{{ announcement_form.message }}</textarea>
+          </div>
+
+          <div style="margin-top: 0.25rem;">
+            <button type="submit" class="btn btn-primary btn-block">Send Announcement</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<dialog id="cancel-event-dialog" class="confirm-dialog" aria-labelledby="cancel-dialog-heading">
+  <div class="dialog-inner">
+    <h2 id="cancel-dialog-heading" class="dialog-title">Cancel Event</h2>
+    <p class="dialog-desc">
+      Are you sure you want to cancel <strong id="cancel-dialog-event-title">this event</strong>?
+      Registration will be closed immediately and the event will remain labelled as Cancelled in registered members' My Events.
+      <span id="cancel-dialog-participant-count"></span>
+    </p>
+
+    <form id="cancel-event-dialog-form" method="post" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label class="form-label" for="cancel-dialog-reason">Cancellation reason (optional)</label>
+        <textarea
+          class="form-textarea"
+          id="cancel-dialog-reason"
+          name="reason"
+          maxlength="1000"
+          placeholder="Explain why the event is being cancelled (included in notifications to registered participants)..."
+          style="min-height: 90px;"
+        ></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-dialog-close" class="btn btn-secondary">Keep Event</button>
+        <button type="submit" class="btn btn-danger">Confirm Cancellation</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

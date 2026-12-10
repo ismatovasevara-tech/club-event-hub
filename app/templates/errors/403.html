@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}{{ error_title|default('Access Denied') }} — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <div class="empty-state">
+      <h2>{{ error_code|default(403) }} — {{ error_title|default('Access Denied') }}</h2>
+      <p>{{ message|default('You do not have permission to perform this action.') }}</p>
+      {% if current_user %}
+        <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-primary">Return to Upcoming Events</a>
+      {% else %}
+        <a href="{{ url_for('auth.login') }}" class="btn btn-primary">Go to Log In</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

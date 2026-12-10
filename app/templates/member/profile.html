@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h1 class="display-heading">My Profile</h1>
+        <p class="section-subtitle">Manage your personal details, photo, and account session for {{ club.name }}.</p>
+      </div>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary">Log Out</button>
+      </form>
+    </div>
+
+    <div class="editorial-split">
+      <div class="profile-photo-column">
+        <div class="profile-photo-frame" id="profile-hero-preview">
+          {% if current_user.avatar_url %}
+            <img src="{{ current_user.avatar_url }}" alt="{{ current_user.username }}'s profile photo">
+          {% else %}
+            <div class="profile-placeholder" aria-hidden="true">
+              <div class="profile-initials">
+                {% if current_user.first_name or current_user.last_name %}
+                  {{ (current_user.first_name[:1] ~ current_user.last_name[:1])|upper }}
+                {% else %}
+                  {{ current_user.username[:2]|upper }}
+                {% endif %}
+              </div>
+              <div style="font-weight: 700; margin-top: 0.5rem;">@{{ current_user.username }}</div>
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="cream-panel" style="padding: 1.4rem 1.5rem;">
+          <dl class="event-meta">
+            <div class="event-meta-row">
+              <dt class="event-meta-label">Username</dt>
+              <dd class="event-meta-value">{{ current_user.username }}</dd>
+            </div>
+            <div class="event-meta-row">
+              <dt class="event-meta-label">Role</dt>
+              <dd class="event-meta-value"><span class="badge badge-role">{{ role_display }}</span></dd>
+            </div>
+            <div class="event-meta-row">
+              <dt class="event-meta-label">Member Since</dt>
+              <dd class="event-meta-value">{{ member_since }}</dd>
+            </div>
+            <div class="event-meta-row">
+              <dt class="event-meta-label">Club Time Zone</dt>
+              <dd class="event-meta-value">{{ club.timezone }}</dd>
+            </div>
+          </dl>
+
+          {% if current_user.role == 'admin' %}
+            <div style="margin-top: 1rem;">
+              <a href="{{ url_for('admin.dashboard') }}" class="btn btn-lime btn-block btn-sm">Open Admin Dashboard</a>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <section class="cream-panel" aria-labelledby="edit-profile-heading">
+        <h2 id="edit-profile-heading" class="display-subheading" style="margin-bottom: 1.25rem;">Edit Profile</h2>
+
+        {% if errors %}
+          <div class="alert alert-error" role="alert" style="margin-bottom: 1.15rem;">
+            <strong>Please fix the following:</strong>
+            <ul>
+              {% for err in errors %}
+                <li>{{ err }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('auth.profile') }}" enctype="multipart/form-data" class="form-grid" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="first_name">First Name</label>
+              <input
+                class="form-input"
+                type="text"
+                id="first_name"
+                name="first_name"
+                maxlength="80"
+                value="{{ form_values.first_name }}"
+                placeholder="Enter your first name"
+              >
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="last_name">Last Name</label>
+              <input
+                class="form-input"
+                type="text"
+                id="last_name"
+                name="last_name"
+                maxlength="80"
+                value="{{ form_values.last_name }}"
+                placeholder="Enter your last name"
+              >
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="bio">Bio</label>
+            <textarea
+              class="form-textarea"
+              id="bio"
+              name="bio"
+              maxlength="500"
+              placeholder="Tell fellow club members a little about your interests..."
+            >{{ form_values.bio }}</textarea>
+            <span class="form-hint">Up to 500 characters.</span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="profile_photo">Profile Photo</label>
+            <div class="upload-preview-row">
+              <div>
+                <input
+                  class="file-input"
+                  type="file"
+                  id="profile_photo"
+                  name="profile_photo"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  data-preview-target="profile-upload-preview"
+                  data-hero-target="profile-hero-preview"
+                >
+                <div class="form-hint" style="margin-top: 0.4rem;">JPG, PNG, WebP, or GIF up to 5 MB.</div>
+                {% if current_user.avatar_url %}
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="remove_photo" value="1">
+                    <span>Remove current photo</span>
+                  </label>
+                {% endif %}
+              </div>
+
+              <div class="upload-preview-box is-square" id="profile-upload-preview">
+                {% if current_user.avatar_url %}
+                  <img src="{{ current_user.avatar_url }}" alt="Current profile photo preview">
+                {% else %}
+                  <span>No photo selected</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section class="band band-lime band-tight">
+  <div class="container">
+    <div class="section-header" style="margin-bottom: 1.25rem;">
+      <h2 class="display-subheading">Your Club Activity</h2>
+      <div class="form-actions" style="margin-top: 0;">
+        <a href="{{ url_for('member.my_events') }}" class="btn btn-primary btn-sm">View My Events</a>
+        <a href="{{ url_for('member.notifications') }}" class="btn btn-secondary btn-sm">View Notifications</a>
+      </div>
+    </div>
+
+    <div class="stats-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+      <div class="stat-card">
+        <div class="stat-label">Upcoming Registrations</div>
+        <div class="stat-value">{{ upcoming_my_events }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Events Signed Up</div>
+        <div class="stat-value">{{ total_my_events }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Unread Notifications</div>
+        <div class="stat-value">{{ unread_count }}</div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
