@@ -17,7 +17,6 @@ COPY club_config.json manage.py run.py docker-entrypoint.sh ./
 
 RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh && mkdir -p /var/data
 
-VOLUME ["/var/data"]
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
