@@ -112,8 +112,16 @@ def cmd_seed_demo(_args: argparse.Namespace) -> int:
         admin_id = admin_row["id"] if admin_row else None
 
         uploads_events = Path(config["UPLOAD_FOLDER"]) / "events"
+        uploads_events.mkdir(parents=True, exist_ok=True)
+        seed_assets = Path(__file__).resolve().parent / "app" / "seed_assets"
+
         def _img(name: str) -> str | None:
-            return name if (uploads_events / name).is_file() else None
+            target = uploads_events / name
+            if not target.is_file():
+                bundled = seed_assets / name
+                if bundled.is_file():
+                    target.write_bytes(bundled.read_bytes())
+            return name if target.is_file() else None
 
         today_evening = now_club.replace(hour=18, minute=30, second=0, microsecond=0)
         if today_evening <= now_club:

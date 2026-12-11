@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY club_config.json manage.py run.py docker-entrypoint.sh ./
 
-RUN chmod +x /app/docker-entrypoint.sh && mkdir -p /var/data
+RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh && mkdir -p /var/data
 
 VOLUME ["/var/data"]
 EXPOSE 5000
