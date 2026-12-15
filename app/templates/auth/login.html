@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 
-{% block title %}Log In — {{ club.name }}{% endblock %}
+{% block title %}{{ t('login_heading') }} — {{ club.name }}{% endblock %}
 
 {% block content %}
 <section class="band band-pink band-fill">
   <div class="container">
     <div class="editorial-split">
       <div>
-        <h1 class="display-heading">Log In</h1>
+        <h1 class="display-heading">{{ t('login_heading') }}</h1>
         <p class="section-subtitle" style="margin-bottom: 1.5rem;">
-          Sign in to browse {{ club.name }} events, reserve your place, and stay updated with club announcements.
+          {{ t('login_subtitle', club=club.name) }}
         </p>
 
         <div class="brown-panel">
@@ -39,7 +39,7 @@
           {% endif %}
 
           <div class="form-group">
-            <label class="form-label" for="email">Email Address</label>
+            <label class="form-label" for="email">{{ t('field_email') }}</label>
             <input
               class="form-input"
               type="text"
@@ -55,7 +55,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="password">Password</label>
+            <label class="form-label" for="password">{{ t('field_password') }}</label>
             <input
               class="form-input"
               type="password"
@@ -67,15 +67,15 @@
           </div>
 
           <div style="margin-top: 0.35rem;">
-            <button type="submit" class="btn btn-primary btn-block">Log In</button>
+            <button type="submit" class="btn btn-primary btn-block">{{ t('nav_login') }}</button>
           </div>
         </form>
 
         <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1.5px solid rgba(61, 30, 22, 0.16); text-align: center;">
           <p style="margin: 0 0 0.75rem; font-size: 0.94rem;">
-            New to {{ club.name }}? Register as a member to start signing up for events.
+            {{ t('login_new_prompt', club=club.name) }}
           </p>
-          <a href="{{ url_for('auth.register') }}" class="btn btn-lime btn-block">Create Account</a>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-lime btn-block">{{ t('nav_create_account') }}</a>
         </div>
       </div>
     </div>

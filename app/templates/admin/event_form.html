@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 
 {% block title %}
-  {% if mode == 'edit' %}Edit Event{% else %}Create Event{% endif %} — {{ club.name }}
+  {% if mode == 'edit' %}{{ t('event_form_edit_heading') }}{% else %}{{ t('event_form_create_heading') }}{% endif %} — {{ club.name }}
 {% endblock %}
 
 {% block content %}
 <section class="band band-pink band-fill">
   <div class="container">
-    <a class="back-link" href="{{ url_for('admin.dashboard') }}">&larr; Back to Admin Dashboard</a>
+    <a class="back-link" href="{{ url_for('admin.dashboard') }}">&larr; {{ t('btn_back_admin') }}</a>
 
     <div class="section-header">
       <div>
         <h1 class="display-heading">
-          {% if mode == 'edit' %}Edit Event{% else %}Create Event{% endif %}
+          {% if mode == 'edit' %}{{ t('event_form_edit_heading') }}{% else %}{{ t('event_form_create_heading') }}{% endif %}
         </h1>
         <p class="section-subtitle">
           {% if mode == 'edit' %}
@@ -46,7 +46,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         <div class="form-group">
-          <label class="form-label" for="title">Event name <span class="required-mark">*</span></label>
+          <label class="form-label" for="title">{{ t('field_event_name') }} <span class="required-mark">*</span></label>
           <input
             class="form-input"
             type="text"
@@ -61,7 +61,7 @@
 
         <div class="form-row-2">
           <div class="form-group">
-            <label class="form-label" for="date">Date <span class="required-mark">*</span></label>
+            <label class="form-label" for="date">{{ t('field_event_date') }} <span class="required-mark">*</span></label>
             <input
               class="form-input"
               type="date"
@@ -73,7 +73,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="start_time">Start time ({{ club.timezone }}) <span class="required-mark">*</span></label>
+            <label class="form-label" for="start_time">{{ t('field_event_time') }} ({{ club.timezone }}) <span class="required-mark">*</span></label>
             <input
               class="form-input"
               type="time"
@@ -87,7 +87,7 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="location">Location <span class="required-mark">*</span></label>
+          <label class="form-label" for="location">{{ t('field_event_location') }} <span class="required-mark">*</span></label>
           <input
             class="form-input"
             type="text"
@@ -100,9 +100,23 @@
           >
         </div>
 
+        <div class="form-group">
+          <label class="form-label" for="location_url">{{ t('field_location_url') }}</label>
+          <input
+            class="form-input"
+            type="url"
+            id="location_url"
+            name="location_url"
+            maxlength="500"
+            value="{{ form_values.location_url }}"
+            placeholder="https://maps.google.com/?q=..."
+          >
+          <span class="form-hint">{{ t('hint_location_url') }}</span>
+        </div>
+
         <div class="form-row-2">
           <div class="form-group">
-            <label class="form-label" for="price_uzs">Price in {{ club.currency }} <span class="required-mark">*</span></label>
+            <label class="form-label" for="price_uzs">{{ t('field_price_uzs', currency=club.currency) }} <span class="required-mark">*</span></label>
             <input
               class="form-input"
               type="number"
@@ -117,7 +131,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="capacity">Maximum number of participants <span class="required-mark">*</span></label>
+            <label class="form-label" for="capacity">{{ t('field_capacity') }} <span class="required-mark">*</span></label>
             <input
               class="form-input"
               type="number"
@@ -182,9 +196,9 @@
 
         <div class="form-actions">
           <button type="submit" class="btn btn-primary">
-            {% if mode == 'edit' %}Save Changes{% else %}Publish Event{% endif %}
+            {% if mode == 'edit' %}{{ t('btn_save_event') }}{% else %}{{ t('btn_publish_event') }}{% endif %}
           </button>
-          <a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary">Cancel</a>
+          <a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary">{{ t('btn_cancel_action') }}</a>
         </div>
       </form>
     </div>

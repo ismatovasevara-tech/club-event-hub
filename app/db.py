@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS Events (
     title TEXT NOT NULL,
     start_at_utc TEXT NOT NULL,
     location TEXT NOT NULL,
+    location_url TEXT NOT NULL DEFAULT '',
     price_uzs INTEGER NOT NULL CHECK (price_uzs >= 0),
     capacity INTEGER NOT NULL CHECK (capacity >= 1),
     description TEXT NOT NULL DEFAULT '',
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS Events (
     status TEXT NOT NULL CHECK (status IN ('scheduled', 'cancelled')) DEFAULT 'scheduled',
     cancellation_reason TEXT,
     cancelled_at TEXT,
+    reminder_sent_at TEXT,
     created_by INTEGER REFERENCES Users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -58,7 +60,7 @@ CREATE TABLE IF NOT EXISTS Notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES Users(id) ON DELETE CASCADE,
     event_id INTEGER REFERENCES Events(id) ON DELETE SET NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('event_published', 'event_updated', 'event_cancelled', 'announcement', 'support_message')),
+    kind TEXT NOT NULL CHECK (kind IN ('event_published', 'event_updated', 'event_cancelled', 'announcement', 'support_message', 'event_reminder')),
     title TEXT NOT NULL,
     message TEXT NOT NULL,
     link_url TEXT,
@@ -88,6 +90,23 @@ CREATE TABLE IF NOT EXISTS SupportMessages (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS EventPosts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER REFERENCES Events(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES Users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS EventPostPhotos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL REFERENCES EventPosts(id) ON DELETE CASCADE,
+    image_filename TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON Sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON Sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_events_status_start ON Events(status, start_at_utc);
@@ -97,6 +116,8 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON Notifications(user_
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON Notifications(user_id, is_read);
 CREATE INDEX IF NOT EXISTS idx_support_messages_member ON SupportMessages(member_id, created_at ASC, id ASC);
 CREATE INDEX IF NOT EXISTS idx_support_messages_admin_unread ON SupportMessages(is_read_by_admin, member_id);
+CREATE INDEX IF NOT EXISTS idx_event_posts_created ON EventPosts(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_event_post_photos_post ON EventPostPhotos(post_id, sort_order ASC, id ASC);
 """
 
 
@@ -132,11 +153,12 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition
 
 
 def _migrate_notifications_kind_check(conn: sqlite3.Connection) -> None:
-    """Upgrade legacy Notifications CHECK constraint to allow 'support_message' rows."""
+    """Upgrade legacy Notifications CHECK constraint to allow 'support_message' and 'event_reminder'."""
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'Notifications'"
     ).fetchone()
-    if row is None or "support_message" in (row["sql"] or ""):
+    existing_sql = (row["sql"] or "") if row else ""
+    if row is None or ("support_message" in existing_sql and "event_reminder" in existing_sql):
         return
 
     conn.execute("PRAGMA foreign_keys = OFF")
@@ -149,7 +171,7 @@ def _migrate_notifications_kind_check(conn: sqlite3.Connection) -> None:
                     user_id INTEGER NOT NULL REFERENCES Users(id) ON DELETE CASCADE,
                     event_id INTEGER REFERENCES Events(id) ON DELETE SET NULL,
                     kind TEXT NOT NULL CHECK (
-                        kind IN ('event_published', 'event_updated', 'event_cancelled', 'announcement', 'support_message')
+                        kind IN ('event_published', 'event_updated', 'event_cancelled', 'announcement', 'support_message', 'event_reminder')
                     ),
                     title TEXT NOT NULL,
                     message TEXT NOT NULL,
@@ -191,6 +213,8 @@ def init_db(db_path: str) -> None:
         _ensure_column(conn, "Users", "bio", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "Users", "avatar_filename", "TEXT")
         _ensure_column(conn, "Events", "image_filename", "TEXT")
+        _ensure_column(conn, "Events", "location_url", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "Events", "reminder_sent_at", "TEXT")
         conn.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique

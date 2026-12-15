@@ -1,30 +1,30 @@
 {% extends "base.html" %}
 
-{% block title %}My Profile — {{ club.name }}{% endblock %}
+{% block title %}{{ t('nav_my_profile') }} — {{ club.name }}{% endblock %}
 
 {% block content %}
 <section class="band band-cream profile-tickets-band" id="my-tickets">
   <div class="container">
     <div class="section-header">
       <div>
-        <h1 class="display-heading">My Profile &amp; Tickets</h1>
+        <h1 class="display-heading">{{ t('profile_heading') }}</h1>
         <p class="section-subtitle">
-          Your confirmed event tickets, registered &amp; attended events, and personal profile for {{ club.name }}.
+          {{ t('profile_subtitle', club=club.name) }}
         </p>
       </div>
       <div class="catalogue-header-actions">
         {% if current_user.role != 'admin' %}
           <a href="{{ url_for('member.member_messages') }}" class="btn btn-lime btn-sm">
-            <span>Ask Admin</span>
+            <span>{{ t('btn_ask_admin') }}</span>
             {% if unread_chat_count > 0 %}
               <span class="unread-pill" style="margin-left: 0.35rem;" aria-label="{{ unread_chat_count }} unread replies">{{ unread_chat_count }}</span>
             {% endif %}
           </a>
         {% endif %}
-        <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-secondary btn-sm">Browse Upcoming Events</a>
+        <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-secondary btn-sm">{{ t('btn_browse_upcoming') }}</a>
         <form method="post" action="{{ url_for('auth.logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-primary btn-sm">Log Out</button>
+          <button type="submit" class="btn btn-primary btn-sm">{{ t('btn_log_out') }}</button>
         </form>
       </div>
     </div>
@@ -104,8 +104,8 @@
 
     <div class="section-header" style="margin-bottom: 1.15rem;">
       <div>
-        <h2 class="display-subheading">My Events &amp; Passes ({{ total_my_events }})</h2>
-        <p class="section-subtitle">All events you have registered for or attended, including upcoming, past, and cancelled sessions.</p>
+        <h2 class="display-subheading">{{ t('my_events_passes', count=total_my_events) }}</h2>
+        <p class="section-subtitle">{{ t('my_events_sub') }}</p>
       </div>
     </div>
 
@@ -193,33 +193,33 @@
         <div class="cream-panel" style="padding: 1.4rem 1.5rem; border: 2px solid var(--hc-brown);">
           <dl class="event-meta">
             <div class="event-meta-row">
-              <dt class="event-meta-label">Email / Login</dt>
+              <dt class="event-meta-label">{{ t('label_email_login') }}</dt>
               <dd class="event-meta-value">{{ current_user.email or current_user.username }}</dd>
             </div>
             <div class="event-meta-row">
-              <dt class="event-meta-label">Role</dt>
-              <dd class="event-meta-value"><span class="badge badge-role">{{ role_display }}</span></dd>
+              <dt class="event-meta-label">{{ t('label_role') }}</dt>
+              <dd class="event-meta-value"><span class="badge badge-role">{{ t('role_admin') if current_user.role == 'admin' else t('role_member') }}</span></dd>
             </div>
             <div class="event-meta-row">
-              <dt class="event-meta-label">Member Since</dt>
+              <dt class="event-meta-label">{{ t('label_member_since') }}</dt>
               <dd class="event-meta-value">{{ member_since }}</dd>
             </div>
             <div class="event-meta-row">
-              <dt class="event-meta-label">Club Time Zone</dt>
+              <dt class="event-meta-label">{{ t('label_club_tz') }}</dt>
               <dd class="event-meta-value">{{ club.timezone }}</dd>
             </div>
           </dl>
 
           {% if current_user.role == 'admin' %}
             <div style="margin-top: 1rem;">
-              <a href="{{ url_for('admin.dashboard') }}" class="btn btn-lime btn-block btn-sm">Open Admin Dashboard</a>
+              <a href="{{ url_for('admin.dashboard') }}" class="btn btn-lime btn-block btn-sm">{{ t('btn_open_admin') }}</a>
             </div>
           {% endif %}
         </div>
       </div>
 
       <section class="cream-panel" style="border: 2px solid var(--hc-brown);" aria-labelledby="edit-profile-heading">
-        <h2 id="edit-profile-heading" class="display-subheading" style="margin-bottom: 1.25rem;">Edit Profile</h2>
+        <h2 id="edit-profile-heading" class="display-subheading" style="margin-bottom: 1.25rem;">{{ t('edit_profile') }}</h2>
 
         {% if errors %}
           <div class="alert alert-error" role="alert" style="margin-bottom: 1.15rem;">
@@ -322,7 +322,7 @@
           </div>
 
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Save Changes</button>
+            <button type="submit" class="btn btn-primary">{{ t('btn_save_changes') }}</button>
           </div>
         </form>
       </section>
@@ -333,28 +333,28 @@
 <section class="band band-lime band-tight">
   <div class="container">
     <div class="section-header" style="margin-bottom: 1.25rem;">
-      <h2 class="display-subheading">Your Club Activity</h2>
+      <h2 class="display-subheading">{{ t('your_club_activity') }}</h2>
       <div class="form-actions" style="margin-top: 0;">
         {% if current_user.role != 'admin' %}
           <a href="{{ url_for('member.member_messages') }}" class="btn btn-secondary btn-sm">
-            Messages with Admin{% if unread_chat_count > 0 %} ({{ unread_chat_count }}){% endif %}
+            {{ t('btn_messages_with_admin') }}{% if unread_chat_count > 0 %} ({{ unread_chat_count }}){% endif %}
           </a>
         {% endif %}
-        <a href="{{ url_for('member.notifications') }}" class="btn btn-primary btn-sm">View Notifications</a>
+        <a href="{{ url_for('member.notifications') }}" class="btn btn-primary btn-sm">{{ t('btn_view_notifications') }}</a>
       </div>
     </div>
 
     <div class="stats-grid stats-grid-3">
       <div class="stat-card">
-        <div class="stat-label">Upcoming Tickets</div>
+        <div class="stat-label">{{ t('stat_upcoming_tickets') }}</div>
         <div class="stat-value">{{ upcoming_my_events }}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Total Events</div>
+        <div class="stat-label">{{ t('stat_total_events') }}</div>
         <div class="stat-value">{{ total_my_events }}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Unread Alerts</div>
+        <div class="stat-label">{{ t('stat_unread_alerts') }}</div>
         <div class="stat-value">{{ unread_count }}</div>
       </div>
     </div>

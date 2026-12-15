@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 
-{% block title %}Ask Club Admin — {{ club.name }}{% endblock %}
+{% block title %}{{ t('member_chat_heading') }} — {{ club.name }}{% endblock %}
 
 {% block content %}
 <section class="band band-pink band-fill">
   <div class="container">
     <a class="back-link" href="{{ url_for('member.event_detail', event_id=selected_event.id) if selected_event else url_for('member.upcoming_events') }}">
-      &larr; {{ 'Back to ' ~ selected_event.title if selected_event else 'Back to Upcoming Events' }}
+      &larr; {{ selected_event.title if selected_event else t('btn_back_events') }}
     </a>
 
     <div class="editorial-split chat-member-layout">
       <div class="chat-member-info">
-        <h1 class="display-heading">Ask Club Admin</h1>
+        <h1 class="display-heading">{{ t('member_chat_heading') }}</h1>
         <p class="section-subtitle" style="margin-bottom: 1.25rem;">
-          Have a question about an event schedule, venue, tickets, or accessibility? Send a direct message to the {{ club.name }} organizer.
+          {{ t('member_chat_sub', club=club.name) }}
         </p>
 
         {% if selected_event %}
           <div class="lime-panel" style="margin-bottom: 1.25rem;">
-            <div class="fact-label" style="margin-bottom: 0.25rem;">Asking About Event</div>
+            <div class="fact-label" style="margin-bottom: 0.25rem;">{{ t('member_chat_asking_about') }}</div>
             <h2 class="display-subheading" style="font-size: 1.5rem; margin-bottom: 0.35rem;">
               <a href="{{ url_for('member.event_detail', event_id=selected_event.id) }}" style="color: inherit; text-decoration: none;">
                 {{ selected_event.title }}
@@ -33,10 +33,10 @@
 
         <div class="brown-panel">
           <div style="font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; text-transform: uppercase; margin-bottom: 0.4rem;">
-            Private Support Chat
+            {{ t('member_chat_private_title') }}
           </div>
           <p style="margin: 0; font-size: 0.9rem; opacity: 0.92;">
-            Your conversation is private between you and the club admins. Replies appear right here, in your Notifications, and in your email inbox when email alerts are active.
+            {{ t('member_chat_private_desc') }}
           </p>
         </div>
       </div>
@@ -44,7 +44,7 @@
       <section class="cream-panel chat-panel-card" aria-labelledby="member-chat-heading">
         <div class="chat-pane-header">
           <div>
-            <h2 id="member-chat-heading" class="display-subheading" style="font-size: 1.55rem; margin: 0;">Conversation with Admin</h2>
+            <h2 id="member-chat-heading" class="display-subheading" style="font-size: 1.55rem; margin: 0;">{{ t('member_chat_conv_title') }}</h2>
             <p style="margin: 0.15rem 0 0; font-size: 0.86rem; color: var(--hc-brown-soft);">
               Signed in as {{ current_user.email or current_user.username }}
             </p>
@@ -90,9 +90,9 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
           <div class="form-group">
-            <label class="form-label" for="chat-event-select">Related Event (Optional)</label>
+            <label class="form-label" for="chat-event-select">{{ t('member_chat_related_event') }}</label>
             <select id="chat-event-select" name="event_id" class="form-input">
-              <option value="">General club question</option>
+              <option value="">{{ t('member_chat_general') }}</option>
               {% for ev in selectable_events %}
                 <option value="{{ ev.id }}" {% if selected_event_id == ev.id %}selected{% endif %}>
                   {{ ev.title }} ({{ ev.date_display }})
@@ -102,20 +102,20 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="chat-body">Your Question <span class="required-mark">*</span></label>
+            <label class="form-label" for="chat-body">{{ t('member_chat_your_q') }} <span class="required-mark">*</span></label>
             <textarea
               id="chat-body"
               name="body"
               class="form-textarea"
               maxlength="2000"
-              placeholder="Write your question for the club admin..."
+              placeholder="..."
               required
               style="min-height: 100px;"
             >{{ body_value }}</textarea>
           </div>
 
           <div class="form-actions" style="margin-top: 0;">
-            <button type="submit" class="btn btn-primary">Send Message</button>
+            <button type="submit" class="btn btn-primary">{{ t('btn_send_message') }}</button>
           </div>
         </form>
       </section>

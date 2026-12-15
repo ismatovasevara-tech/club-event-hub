@@ -9,11 +9,11 @@ import sys
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from app import create_app
+from app import create_app, run_due_event_reminders
 from app.db import get_connection
 from app.services import register_user, sign_up_for_event, ServiceError
 
@@ -877,11 +877,17 @@ print("RESTART_VERIFIED_OK")
         self._register(bob_client, "bob@gmail.com", "pass1234")
         self.assertEqual(self._login(admin_client, "clubadmin", "adminpass123").status_code, 302)
 
-        # 1. Admin Dashboard lists all registered members & subscribers with emails.
+        # 1. Admin Dashboard hides the member list inline and links to /admin/accounts instead.
         dash_html = admin_client.get("/admin").get_data(as_text=True)
-        self.assertIn("Registered Members &amp; Subscribers", dash_html)
-        self.assertIn("alice@gmail.com", dash_html)
-        self.assertIn("bob@gmail.com", dash_html)
+        self.assertIn("/admin/accounts", dash_html)
+        self.assertNotIn("alice@gmail.com", dash_html)
+
+        # Clicking Registered Accounts (/admin/accounts) displays the full registered user list.
+        accounts_html = admin_client.get("/admin/accounts").get_data(as_text=True)
+        self.assertIn("alice@gmail.com", accounts_html)
+        self.assertIn("bob@gmail.com", accounts_html)
+        # Members cannot access /admin/accounts.
+        self.assertEqual(alice_client.get("/admin/accounts").status_code, 403)
 
         # 2. Publishing a new event dispatches email alerts to all registered member emails.
         self.sent_emails.clear()
@@ -1033,6 +1039,146 @@ print("RESTART_VERIFIED_OK")
         self.assertEqual(len(self.sent_emails), 1)
         self.assertEqual(self.sent_emails[0]["recipients"], ["alice@gmail.com"])
         self.assertIn("Kiln maintenance", self.sent_emails[0]["body"])
+
+    # ------------------------------------------------------------------
+    # 10. Recap posts in Past Events, EN/UZ/RU i18n, map link, public
+    #     participant list, and 24-hour-before email reminders to all
+    # ------------------------------------------------------------------
+    def test_recap_posts_trilingual_map_links_public_participants_and_24h_reminders(self) -> None:
+        import io
+
+        alice_client = self.app.test_client()
+        bob_client = self.app.test_client()
+        admin_client = self.app.test_client()
+
+        self._register(alice_client, "alice@gmail.com", "pass1234")
+        self._register(bob_client, "bob@gmail.com", "pass1234")
+        self.assertEqual(self._login(admin_client, "clubadmin", "adminpass123").status_code, 302)
+
+        # 1. Create event rejects unsafe non-http(s) location_url.
+        ev_csrf = _extract_csrf(admin_client.get("/admin/events/new").get_data(as_text=True))
+        bad_url_resp = admin_client.post(
+            "/admin/events/new",
+            data={
+                "csrf_token": ev_csrf,
+                "title": "Bad Map Event",
+                "date": "2026-12-22",
+                "start_time": "15:00",
+                "location": "Tashkent Park",
+                "location_url": "javascript:alert(1)",
+                "price_uzs": "0",
+                "capacity": "10",
+            },
+        )
+        self.assertEqual(bad_url_resp.status_code, 400)
+        self.assertIn("starting with https:// or http://", bad_url_resp.get_data(as_text=True))
+
+        # 2. Create event 48 hours ahead (2026-12-22 15:00 Asia/Tashkent) with a Google Maps link.
+        ok_ev = admin_client.post(
+            "/admin/events/new",
+            data={
+                "csrf_token": ev_csrf,
+                "title": "Sunset Sketch Picnic",
+                "date": "2026-12-22",
+                "start_time": "15:00",
+                "location": "Japanese Garden",
+                "location_url": "https://maps.google.com/?q=Japanese+Garden+Tashkent",
+                "price_uzs": "0",
+                "capacity": "15",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(ok_ev.status_code, 200)
+
+        # 3. Alice signs up; Bob (another regular member!) can see Alice in Signed-Up Participants + Map link.
+        alice_detail = alice_client.get("/events/1").get_data(as_text=True)
+        self.assertIn("https://maps.google.com/?q=Japanese+Garden+Tashkent", alice_detail)
+        alice_csrf = _extract_csrf(alice_detail)
+        alice_client.post("/events/1/signup", data={"csrf_token": alice_csrf})
+
+        bob_detail = bob_client.get("/events/1").get_data(as_text=True)
+        self.assertIn("Signed-Up Participants (1)", bob_detail)
+        self.assertIn("alice@gmail.com", bob_detail)
+        self.assertIn("https://maps.google.com/?q=Japanese+Garden+Tashkent", bob_detail)
+
+        # 4. 24-hour reminder: at 48 hours before start, NO reminder is sent yet.
+        self.sent_emails.clear()
+        rem_events, rem_emails = run_due_event_reminders(self.app)
+        self.assertEqual(rem_events, 0)
+        self.assertEqual(rem_emails, 0)
+
+        # Advance clock to 20 hours before start (within the 24-hour window) -> EVERYONE gets emailed!
+        self.current_time = self.current_time + timedelta(hours=28)
+        rem_events, rem_emails = run_due_event_reminders(self.app)
+        self.assertEqual(rem_events, 1)
+        self.assertEqual(rem_emails, 2)
+        self.assertEqual(len(self.sent_emails), 1)
+        self.assertEqual(set(self.sent_emails[0]["recipients"]), {"alice@gmail.com", "bob@gmail.com"})
+        self.assertIn("Reminder (Tomorrow): Sunset Sketch Picnic", self.sent_emails[0]["subject"])
+        self.assertIn("https://maps.google.com/?q=Japanese+Garden+Tashkent", self.sent_emails[0]["body"])
+
+        # Both Alice and Bob also see the in-app reminder notification.
+        self.assertIn("Reminder (Tomorrow): Sunset Sketch Picnic", bob_client.get("/notifications").get_data(as_text=True))
+
+        # Running again does NOT send duplicate reminders!
+        self.sent_emails.clear()
+        rem_events_2, rem_emails_2 = run_due_event_reminders(self.app)
+        self.assertEqual(rem_events_2, 0)
+        self.assertEqual(rem_emails_2, 0)
+
+        # 5. Admin publishes an Event Recap Post with 2 photos + caption in Past Events.
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+            b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        # Members cannot create recap posts.
+        self.assertEqual(alice_client.get("/admin/posts/new").status_code, 403)
+
+        post_csrf = _extract_csrf(admin_client.get("/admin/posts/new").get_data(as_text=True))
+        post_resp = admin_client.post(
+            "/admin/posts/new",
+            data={
+                "csrf_token": post_csrf,
+                "event_id": "1",
+                "title": "Golden Hour Sketch Highlights",
+                "caption": "Thank you everyone for bringing amazing sketches and warm vibes!",
+                "post_photos": [
+                    (io.BytesIO(png_bytes), "photo1.png"),
+                    (io.BytesIO(png_bytes), "photo2.png"),
+                ],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(post_resp.status_code, 200)
+        past_html = bob_client.get("/events/past").get_data(as_text=True)
+        self.assertIn("Golden Hour Sketch Highlights", past_html)
+        self.assertIn("Thank you everyone for bringing amazing sketches and warm vibes!", past_html)
+        photo_urls = sorted(set(re.findall(r"/uploads/posts/[a-f0-9]+\.png", past_html)))
+        self.assertEqual(len(photo_urls), 2)
+        for p_url in photo_urls:
+            resp_img = bob_client.get(p_url)
+            self.assertEqual(resp_img.status_code, 200)
+            resp_img.close()
+
+        # 6. Language switching: Uzbek (uz), Russian (ru), and back to English (en).
+        bob_client.get("/set-language/uz?next=/events/upcoming", follow_redirects=False)
+        uz_html = bob_client.get("/events/upcoming").get_data(as_text=True)
+        self.assertIn('lang="uz"', uz_html)
+        self.assertIn("Kutilayotgan tadbirlar", uz_html)
+        self.assertIn("Mening profilim", uz_html)
+
+        bob_client.get("/set-language/ru?next=/events/past", follow_redirects=False)
+        ru_html = bob_client.get("/events/past").get_data(as_text=True)
+        self.assertIn('lang="ru"', ru_html)
+        self.assertIn("Прошедшие", ru_html)
+        self.assertIn("Фотоотчёты и посты с мероприятий", ru_html)
+
+        bob_client.get("/set-language/en?next=/events/upcoming", follow_redirects=False)
+        en_html = bob_client.get("/events/upcoming").get_data(as_text=True)
+        self.assertIn('lang="en"', en_html)
+        self.assertIn("Upcoming Events", en_html)
 
 
 if __name__ == "__main__":

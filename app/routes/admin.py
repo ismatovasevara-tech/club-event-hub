@@ -25,6 +25,8 @@ from app.services import (
     ServiceError,
     cancel_event,
     create_event,
+    create_event_post,
+    delete_event_post,
     format_user_display_name,
     get_admin_unread_chat_count,
     get_all_member_emails,
@@ -32,14 +34,17 @@ from app.services import (
     list_admin_chat_threads,
     list_all_events_for_admin,
     list_all_members_for_admin,
+    list_event_posts,
     list_member_chat_messages,
+    list_past_events,
     list_recent_announcements,
+    process_due_event_reminders,
     send_admin_reply,
     send_announcement,
     update_event,
 )
 from app.time_utils import format_timestamp
-from app.uploads import delete_uploaded_image, save_uploaded_image
+from app.uploads import delete_uploaded_image, save_uploaded_image, save_uploaded_images
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -112,6 +117,7 @@ def create_event_view():
         "date": "",
         "start_time": "",
         "location": "",
+        "location_url": "",
         "price_uzs": "0",
         "capacity": "20",
         "description": "",
@@ -125,6 +131,7 @@ def create_event_view():
             "date": request.form.get("date", ""),
             "start_time": request.form.get("start_time", ""),
             "location": request.form.get("location", ""),
+            "location_url": request.form.get("location_url", ""),
             "price_uzs": request.form.get("price_uzs", ""),
             "capacity": request.form.get("capacity", ""),
             "description": request.form.get("description", ""),
@@ -211,6 +218,7 @@ def edit_event_view(event_id: int):
         "date": event["date_input"],
         "start_time": event["time_input"],
         "location": event["location"],
+        "location_url": event.get("location_url", ""),
         "price_uzs": str(event["price_uzs"]),
         "capacity": str(event["capacity"]),
         "description": event["description"],
@@ -224,6 +232,7 @@ def edit_event_view(event_id: int):
             "date": request.form.get("date", ""),
             "start_time": request.form.get("start_time", ""),
             "location": request.form.get("location", ""),
+            "location_url": request.form.get("location_url", ""),
             "price_uzs": request.form.get("price_uzs", ""),
             "capacity": request.form.get("capacity", ""),
             "description": request.form.get("description", ""),
@@ -505,3 +514,142 @@ def message_reply(member_id: int):
             ),
             400,
         )
+
+
+@admin_bp.route("/accounts", methods=["GET"])
+@admin_required
+def registered_accounts():
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    members = list_all_members_for_admin(db, tz_name)
+    return render_template(
+        "admin/accounts.html",
+        members=members,
+        member_count=len(members),
+        subscriber_count=sum(1 for m in members if m["role"] == "member"),
+    )
+
+
+@admin_bp.route("/posts/new", methods=["GET", "POST"])
+@admin_required
+def create_post_view():
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    currency = current_app.config["CLUB_CURRENCY"]
+    now_utc = get_current_utc()
+
+    all_events = list_all_events_for_admin(db, g.user["id"], tz_name, currency, now_utc)
+    past_events_list = list_past_events(db, g.user["id"], tz_name, currency, now_utc)
+    # Put past events first, followed by other events so admin can pick any event easily.
+    past_ids = {e["id"] for e in past_events_list}
+    selectable_events = past_events_list + [e for e in all_events if e["id"] not in past_ids]
+
+    raw_event_param = request.args.get("event_id") or ""
+    form_values = {
+        "title": "",
+        "caption": "",
+        "event_id": raw_event_param if raw_event_param.isdigit() else "",
+    }
+    errors: list[str] = []
+
+    if request.method == "POST":
+        require_valid_csrf()
+        form_values = {
+            "title": request.form.get("title", ""),
+            "caption": request.form.get("caption", ""),
+            "event_id": (request.form.get("event_id") or "").strip(),
+        }
+        event_id = int(form_values["event_id"]) if form_values["event_id"].isdigit() else None
+        upload_root = current_app.config["UPLOAD_FOLDER"]
+        saved_photos: list[str] = []
+
+        try:
+            saved_photos = save_uploaded_images(
+                request.files.getlist("post_photos"), upload_root, "posts", max_files=8
+            )
+        except ValueError as exc:
+            errors = [str(exc)]
+            return (
+                render_template(
+                    "admin/post_form.html",
+                    selectable_events=selectable_events,
+                    form_values=form_values,
+                    errors=errors,
+                ),
+                400,
+            )
+
+        try:
+            post = create_event_post(
+                db,
+                admin_user_id=g.user["id"],
+                title=form_values["title"],
+                caption=form_values["caption"],
+                event_id=event_id,
+                photo_filenames=saved_photos,
+                tz_name=tz_name,
+                now_utc=now_utc,
+            )
+            flash(f"Recap post \"{post['title']}\" has been published to Past Events.", "success")
+            return redirect(url_for("member.past_events") + "#event-posts")
+        except ServiceError as exc:
+            for fname in saved_photos:
+                delete_uploaded_image(upload_root, "posts", fname)
+            errors = exc.errors
+            return (
+                render_template(
+                    "admin/post_form.html",
+                    selectable_events=selectable_events,
+                    form_values=form_values,
+                    errors=errors,
+                ),
+                400,
+            )
+
+    return render_template(
+        "admin/post_form.html",
+        selectable_events=selectable_events,
+        form_values=form_values,
+        errors=errors,
+    )
+
+
+@admin_bp.route("/posts/<int:post_id>/delete", methods=["POST"])
+@admin_required
+def delete_post_view(post_id: int):
+    require_valid_csrf()
+    upload_root = current_app.config["UPLOAD_FOLDER"]
+    try:
+        filenames = delete_event_post(get_db(), post_id)
+        for fname in filenames:
+            delete_uploaded_image(upload_root, "posts", fname)
+        flash("Recap post has been deleted.", "success")
+    except ServiceError as exc:
+        if exc.status_code == 404:
+            abort(404)
+        flash(exc.message, "error")
+    return redirect(url_for("member.past_events") + "#event-posts")
+
+
+@admin_bp.route("/reminders/send", methods=["POST"])
+@admin_required
+def trigger_reminders_view():
+    require_valid_csrf()
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    currency = current_app.config["CLUB_CURRENCY"]
+    now_utc = get_current_utc()
+
+    payloads = process_due_event_reminders(db, tz_name, currency, now_utc)
+    emailed = 0
+    for payload in payloads:
+        emailed += _dispatch_email_payload(payload)
+
+    if payloads:
+        msg = f"Sent 1-day-before reminders for {len(payloads)} upcoming event{'s' if len(payloads) != 1 else ''}."
+        if emailed > 0:
+            msg += f" Email alerts queued for {emailed} address{'es' if emailed != 1 else ''}."
+        flash(msg, "success")
+    else:
+        flash("No scheduled events within the next 24 hours needed a reminder right now.", "info")
+    return redirect(url_for("admin.dashboard"))

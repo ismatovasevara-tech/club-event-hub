@@ -70,9 +70,13 @@
         <p class="section-subtitle">{{ page_subtitle }}</p>
       </div>
 
-      {% if current_user.role == 'admin' and active_nav in ('upcoming', 'current') %}
+      {% if current_user.role == 'admin' %}
         <div class="catalogue-header-actions">
-          <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime">Create Event</a>
+          {% if active_nav == 'past' %}
+            <a href="{{ url_for('admin.create_post_view') }}" class="btn btn-lime">{{ t('btn_add_post') }}</a>
+          {% elif active_nav in ('upcoming', 'current') %}
+            <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime">{{ t('btn_create_event') }}</a>
+          {% endif %}
         </div>
       {% endif %}
     </div>
@@ -100,13 +104,13 @@
                 {% endif %}
 
                 {% if event.is_past %}
-                  <span class="poster-ribbon poster-ribbon-past">Past</span>
+                  <span class="poster-ribbon poster-ribbon-past">{{ t('ribbon_past') }}</span>
                 {% elif event.is_registered %}
-                  <span class="poster-ribbon poster-ribbon-ticket">Ticket Ready</span>
+                  <span class="poster-ribbon poster-ribbon-ticket">{{ t('ribbon_ticket') }}</span>
                 {% elif event.is_full %}
-                  <span class="poster-ribbon poster-ribbon-full">Sold Out</span>
+                  <span class="poster-ribbon poster-ribbon-full">{{ t('ribbon_sold_out') }}</span>
                 {% else %}
-                  <span class="poster-ribbon poster-ribbon-open">Register</span>
+                  <span class="poster-ribbon poster-ribbon-open">{{ t('ribbon_register') }}</span>
                 {% endif %}
               </a>
 
@@ -114,12 +118,12 @@
                 {% if event.is_registered or event.is_full or event.is_past %}
                   <div class="badge-group">
                     {% if event.is_registered %}
-                      <span class="badge badge-registered">Signed Up</span>
+                      <span class="badge badge-registered">{{ t('badge_signed_up') }}</span>
                     {% endif %}
                     {% if event.is_upcoming and event.is_full %}
-                      <span class="badge badge-full">Full</span>
+                      <span class="badge badge-full">{{ t('badge_full') }}</span>
                     {% elif event.is_past %}
-                      <span class="badge badge-past">Past</span>
+                      <span class="badge badge-past">{{ t('status_past') }}</span>
                     {% endif %}
                   </div>
                 {% endif %}
@@ -130,24 +134,29 @@
 
                 <dl class="event-meta">
                   <div class="event-meta-row">
-                    <dt class="event-meta-label">Date &amp; time</dt>
+                    <dt class="event-meta-label">{{ t('label_date_time') }}</dt>
                     <dd class="event-meta-value">{{ event.date_display }} &middot; {{ event.time_display }}</dd>
                   </div>
                   <div class="event-meta-row">
-                    <dt class="event-meta-label">Location</dt>
-                    <dd class="event-meta-value">{{ event.location }}</dd>
+                    <dt class="event-meta-label">{{ t('label_location') }}</dt>
+                    <dd class="event-meta-value">
+                      {{ event.location }}
+                      {% if event.location_url %}
+                        <a href="{{ event.location_url }}" target="_blank" rel="noopener noreferrer" class="map-inline-link">{{ t('label_location_map') }} &nearr;</a>
+                      {% endif %}
+                    </dd>
                   </div>
                   <div class="event-meta-row">
-                    <dt class="event-meta-label">Price</dt>
-                    <dd class="event-meta-value">{{ event.price_display }}</dd>
+                    <dt class="event-meta-label">{{ t('label_price') }}</dt>
+                    <dd class="event-meta-value">{{ t('badge_free') if event.price_uzs == 0 else event.price_display }}</dd>
                   </div>
                   <div class="event-meta-row">
-                    <dt class="event-meta-label">Places</dt>
+                    <dt class="event-meta-label">{{ t('label_places') }}</dt>
                     <dd class="event-meta-value">
                       {% if event.is_upcoming %}
-                        {{ event.remaining_places }} of {{ event.capacity }} remaining
+                        {{ t('places_remaining', rem=event.remaining_places, cap=event.capacity) }}
                       {% else %}
-                        {{ event.registered_count }} of {{ event.capacity }} attended
+                        {{ t('places_attended', cnt=event.registered_count, cap=event.capacity) }}
                       {% endif %}
                     </dd>
                   </div>
@@ -158,35 +167,35 @@
                     {% if event.is_registered %}
                       <div class="card-action-pair">
                         <a href="{{ url_for('auth.profile', ticket=event.id) }}#my-tickets" class="btn btn-lime btn-sm">
-                          View Ticket
+                          {{ t('btn_view_ticket') }}
                         </a>
                         <form method="post" action="{{ url_for('member.event_withdraw', event_id=event.id) }}">
                           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                           <input type="hidden" name="return_to" value="{{ active_nav }}">
-                          <button type="submit" class="btn btn-outline-danger btn-sm btn-block">Withdraw</button>
+                          <button type="submit" class="btn btn-outline-danger btn-sm btn-block">{{ t('btn_withdraw') }}</button>
                         </form>
                       </div>
                       {% if current_user.role != 'admin' %}
                         <div class="card-action-pair">
                           <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                            View Event
+                            {{ t('btn_view_event') }}
                           </a>
                           <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                            Ask Admin
+                            {{ t('btn_ask_admin') }}
                           </a>
                         </div>
                       {% else %}
                         <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                          View Event
+                          {{ t('btn_view_event') }}
                         </a>
                       {% endif %}
                     {% elif event.is_full %}
                       <div class="next-session-callout" role="region" aria-label="Next available session suggestion">
                         <div class="next-session-eyebrow">
                           {% if event.suggested_event and event.suggested_event.is_similar %}
-                            Tickets Sold Out &middot; Similar Session Open
+                            {{ t('soldout_eyebrow_similar') }}
                           {% else %}
-                            Tickets Sold Out &middot; Try Next Session
+                            {{ t('soldout_eyebrow_next') }}
                           {% endif %}
                         </div>
                         {% if event.suggested_event %}
@@ -199,56 +208,56 @@
                             <form method="post" action="{{ url_for('member.event_signup', event_id=event.suggested_event.id) }}">
                               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                               <input type="hidden" name="return_to" value="{{ active_nav }}">
-                              <button type="submit" class="btn btn-primary btn-sm">Sign Up</button>
+                              <button type="submit" class="btn btn-primary btn-sm">{{ t('btn_sign_up') }}</button>
                             </form>
                             <a href="{{ url_for('member.event_detail', event_id=event.suggested_event.id) }}" class="btn btn-secondary btn-sm">
-                              View Next Session
+                              {{ t('soldout_btn_view') }}
                             </a>
                           </div>
                         {% else %}
                           <div class="next-session-meta">
-                            All upcoming sessions are currently full. Check back soon or review your tickets in <a href="{{ url_for('auth.profile') }}#my-tickets">My Profile</a>.
+                            {{ t('soldout_all_full') }}
                           </div>
                         {% endif %}
                       </div>
                       {% if current_user.role != 'admin' %}
                         <div class="card-action-pair">
                           <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                            View Event
+                            {{ t('btn_view_event') }}
                           </a>
                           <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                            Ask Admin
+                            {{ t('btn_ask_admin') }}
                           </a>
                         </div>
                       {% else %}
                         <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                          View Event
+                          {{ t('btn_view_event') }}
                         </a>
                       {% endif %}
                     {% else %}
                       <form method="post" action="{{ url_for('member.event_signup', event_id=event.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="return_to" value="{{ active_nav }}">
-                        <button type="submit" class="btn btn-pink-pop btn-block">Sign Up</button>
+                        <button type="submit" class="btn btn-pink-pop btn-block">{{ t('btn_sign_up') }}</button>
                       </form>
                       {% if current_user.role != 'admin' %}
                         <div class="card-action-pair">
                           <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                            View Event
+                            {{ t('btn_view_event') }}
                           </a>
                           <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                            Ask Admin
+                            {{ t('btn_ask_admin') }}
                           </a>
                         </div>
                       {% else %}
                         <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                          View Event
+                          {{ t('btn_view_event') }}
                         </a>
                       {% endif %}
                     {% endif %}
                   {% else %}
                     <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-primary btn-block">
-                      View Event
+                      {{ t('btn_view_event') }}
                     </a>
                   {% endif %}
                 </div>
@@ -262,12 +271,79 @@
         <h2>{{ empty_title }}</h2>
         <p>{{ empty_message }}</p>
         {% if active_nav in ('past', 'current') %}
-          <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-primary">Browse Upcoming Events</a>
+          <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-primary">{{ t('btn_browse_upcoming') }}</a>
         {% elif current_user.role == 'admin' %}
-          <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">Publish First Event</a>
+          <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">{{ t('btn_publish_first') }}</a>
         {% endif %}
       </div>
     {% endif %}
   </div>
 </section>
+
+{% if active_nav == 'past' %}
+<section class="band band-cream" id="event-posts">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h2 class="display-subheading">{{ t('recap_section_title') }}</h2>
+        <p class="section-subtitle">{{ t('recap_section_sub') }}</p>
+      </div>
+      {% if current_user.role == 'admin' %}
+        <a href="{{ url_for('admin.create_post_view') }}" class="btn btn-primary">{{ t('btn_add_post') }}</a>
+      {% endif %}
+    </div>
+
+    {% if posts %}
+      <div class="recap-posts-feed">
+        {% for post in posts %}
+          <article class="recap-post-card">
+            <div class="recap-post-header">
+              <div>
+                <div class="badge-group" style="margin-bottom: 0.45rem;">
+                  {% if post.event_title %}
+                    <a href="{{ url_for('member.event_detail', event_id=post.event_id) }}" class="chat-topic-chip">
+                      {{ post.event_title }}{% if post.event_date_display %} &middot; {{ post.event_date_display }}{% endif %}
+                    </a>
+                  {% endif %}
+                  <span class="badge badge-past">{{ post.created_at_display }}</span>
+                </div>
+                <h3 class="display-subheading" style="font-size: 1.65rem;">{{ post.title }}</h3>
+                <div class="recap-post-author">{{ t('recap_posted_by', author=post.author_display) }}</div>
+              </div>
+              {% if current_user.role == 'admin' %}
+                <form method="post" action="{{ url_for('admin.delete_post_view', post_id=post.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-outline-danger btn-sm">{{ t('btn_delete_post') }}</button>
+                </form>
+              {% endif %}
+            </div>
+
+            {% if post.photos %}
+              <div class="recap-photo-grid {% if post.photos|length == 1 %}is-single{% elif post.photos|length == 2 %}is-double{% endif %}">
+                {% for photo_url in post.photos %}
+                  <a href="{{ photo_url }}" target="_blank" rel="noopener noreferrer" class="recap-photo-item">
+                    <img src="{{ photo_url }}" alt="{{ post.title }} photo {{ loop.index }}" loading="lazy">
+                  </a>
+                {% endfor %}
+              </div>
+            {% endif %}
+
+            {% if post.caption %}
+              <p class="recap-post-caption">{{ post.caption }}</p>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h3>{{ t('recap_empty_title') }}</h3>
+        <p>{{ t('recap_empty_msg') }}</p>
+        {% if current_user.role == 'admin' %}
+          <a href="{{ url_for('admin.create_post_view') }}" class="btn btn-primary">{{ t('btn_add_post') }}</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

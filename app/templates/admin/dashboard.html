@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 
-{% block title %}Admin Dashboard — {{ club.name }}{% endblock %}
+{% block title %}{{ t('admin_heading') }} — {{ club.name }}{% endblock %}
 
 {% block content %}
 <section class="band band-brown band-tight">
   <div class="container">
     <div class="section-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="display-heading">Admin Dashboard</h1>
-        <p class="section-subtitle">Manage {{ club.name }} events, registered members, direct member chats, and email announcements.</p>
+        <h1 class="display-heading">{{ t('admin_heading') }}</h1>
+        <p class="section-subtitle">{{ t('admin_sub', club=club.name) }}</p>
         <div class="smtp-status-row">
           {% if smtp_configured %}
             <span class="smtp-status-badge is-active">
               <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 8.5l3.2 3.2L13 4.8" />
               </svg>
-              <span>Email Alerts Active (Gmail SMTP)</span>
+              <span>{{ t('smtp_active') }}</span>
             </span>
           {% else %}
             <span class="smtp-status-badge is-inactive">
@@ -23,19 +23,20 @@
                 <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
                 <path d="M2.5 4.5l5.5 4 5.5-4" />
               </svg>
-              <span>In-App Alerts Active &middot; Add SMTP_USERNAME &amp; SMTP_PASSWORD for Gmail Delivery</span>
+              <span>{{ t('smtp_inactive') }}</span>
             </span>
           {% endif %}
         </div>
       </div>
       <div class="catalogue-header-actions">
-        <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-pink-pop">
-          <span>Member Chats</span>
+        <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-pink-pop btn-sm">
+          <span>{{ t('nav_member_chats') }}</span>
           {% if unread_chat_count > 0 %}
             <span class="unread-pill" style="margin-left: 0.4rem;" aria-label="{{ unread_chat_count }} unread">{{ unread_chat_count }}</span>
           {% endif %}
         </a>
-        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime">Create Event</a>
+        <a href="{{ url_for('admin.create_post_view') }}" class="btn btn-secondary btn-sm">{{ t('btn_add_post') }}</a>
+        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime btn-sm">{{ t('btn_create_event') }}</a>
       </div>
     </div>
   </div>
@@ -45,19 +46,21 @@
   <div class="container">
     <div class="stats-grid">
       <div class="stat-card">
-        <div class="stat-label">Upcoming Events</div>
+        <div class="stat-label">{{ t('stat_upcoming_events') }}</div>
         <div class="stat-value">{{ upcoming_count }}</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">Registered Accounts</div>
+      <a href="{{ url_for('admin.registered_accounts') }}" class="stat-card stat-card-link">
+        <div class="stat-label">{{ t('stat_registered_accounts') }}</div>
         <div class="stat-value">{{ member_count }}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Member Chats</div>
+        <div class="stat-card-cta">{{ t('stat_view_accounts_cta') }}</div>
+      </a>
+      <a href="{{ url_for('admin.messages_inbox') }}" class="stat-card stat-card-link">
+        <div class="stat-label">{{ t('stat_member_chats') }}</div>
         <div class="stat-value">{{ chat_threads|length }}</div>
-      </div>
+        <div class="stat-card-cta">{{ t('btn_open_chat_inbox') }} &rarr;</div>
+      </a>
       <div class="stat-card">
-        <div class="stat-label">Past &amp; Cancelled</div>
+        <div class="stat-label">{{ t('stat_past_cancelled') }}</div>
         <div class="stat-value">{{ past_count + cancelled_count }}</div>
       </div>
     </div>
@@ -68,10 +71,16 @@
   <div class="container">
     <div class="section-header">
       <div>
-        <h2 class="display-subheading">Manage Events</h2>
-        <p class="section-subtitle">All scheduled, completed, and cancelled club events in {{ club.timezone }} time.</p>
+        <h2 class="display-subheading">{{ t('manage_events') }}</h2>
+        <p class="section-subtitle">{{ t('manage_events_sub', tz=club.timezone) }}</p>
       </div>
-      <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">New Event</a>
+      <div class="catalogue-header-actions">
+        <form method="post" action="{{ url_for('admin.trigger_reminders_view') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-secondary btn-sm">{{ t('btn_send_reminders') }}</button>
+        </form>
+        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary btn-sm">{{ t('btn_new_event') }}</a>
+      </div>
     </div>
 
     {% if events %}
@@ -79,13 +88,13 @@
         <table class="data-table">
           <thead>
             <tr>
-              <th>Event Name</th>
-              <th>Date &amp; Time ({{ club.timezone }})</th>
-              <th>Location</th>
-              <th>Price</th>
-              <th>Participants</th>
-              <th>Status</th>
-              <th>Actions</th>
+              <th>{{ t('th_event_name') }}</th>
+              <th>{{ t('th_date_time', tz=club.timezone) }}</th>
+              <th>{{ t('th_location') }}</th>
+              <th>{{ t('th_price') }}</th>
+              <th>{{ t('th_participants') }}</th>
+              <th>{{ t('th_status') }}</th>
+              <th>{{ t('th_actions') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -153,87 +162,21 @@
       <div class="empty-state">
         <h2>No Events Created Yet</h2>
         <p>Publish your first event to notify club members and open registrations.</p>
-        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">Create Event</a>
+        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">{{ t('btn_create_event') }}</a>
       </div>
     {% endif %}
   </div>
 </section>
 
-<section class="band band-pink" id="subscribers">
+<section class="band band-pink" id="member-chats">
   <div class="container">
     <div class="section-header">
       <div>
-        <h2 class="display-subheading">Registered Members &amp; Subscribers ({{ member_count }})</h2>
-        <p class="section-subtitle">Everyone who has created an account on {{ club.name }}, including their email address, signup activity, and direct chat link.</p>
-      </div>
-      <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-primary btn-sm">Open Chat Inbox</a>
-    </div>
-
-    {% if members %}
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Member / Email</th>
-              <th>Name</th>
-              <th>Role</th>
-              <th>Joined ({{ club.timezone }})</th>
-              <th>Events Signed Up</th>
-              <th>Direct Chat</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for person in members %}
-              <tr>
-                <td>
-                  <strong>{{ person.email or person.username }}</strong>
-                  {% if person.email and person.username != person.email %}
-                    <div style="font-size: 0.8rem; color: var(--hc-brown-soft);">@{{ person.username }}</div>
-                  {% endif %}
-                </td>
-                <td>{{ person.full_name or '—' }}</td>
-                <td>
-                  <span class="badge {% if person.role == 'admin' %}badge-upcoming{% else %}badge-role{% endif %}">
-                    {{ person.role_display }}
-                  </span>
-                </td>
-                <td style="white-space: nowrap;">{{ person.created_at_display }}</td>
-                <td style="font-weight: 700;">{{ person.registered_events_count }}</td>
-                <td>
-                  {% if person.role != 'admin' %}
-                    <a href="{{ url_for('admin.message_thread', member_id=person.id) }}" class="btn {% if person.unread_chat_count > 0 %}btn-pink-pop{% else %}btn-secondary{% endif %} btn-sm">
-                      <span>{{ 'Reply' if person.unread_chat_count > 0 else 'Open Chat' }}</span>
-                      {% if person.unread_chat_count > 0 %}
-                        <span class="unread-pill" style="margin-left: 0.35rem;">{{ person.unread_chat_count }}</span>
-                      {% endif %}
-                    </a>
-                  {% else %}
-                    <span style="font-size: 0.84rem; color: var(--hc-brown-soft);">Admin account</span>
-                  {% endif %}
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <div class="empty-state">
-        <h3>No Members Registered Yet</h3>
-        <p>When visitors create an account, their email and registration details will appear here.</p>
-      </div>
-    {% endif %}
-  </div>
-</section>
-
-<section class="band band-lime" id="member-chats">
-  <div class="container">
-    <div class="section-header">
-      <div>
-        <h2 class="display-subheading">Member Questions &amp; Chats ({{ chat_threads|length }})</h2>
-        <p class="section-subtitle">Each member's event questions are organized in their own separate chat conversation.</p>
+        <h2 class="display-subheading">{{ t('member_chats_heading') }} ({{ chat_threads|length }})</h2>
+        <p class="section-subtitle">{{ t('member_chats_sub') }}</p>
       </div>
       <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-primary">
-        <span>Open Full Inbox</span>
+        <span>{{ t('btn_open_full_inbox') }}</span>
         {% if unread_chat_count > 0 %}
           <span class="unread-pill" style="margin-left: 0.4rem;">{{ unread_chat_count }}</span>
         {% endif %}
@@ -282,17 +225,17 @@
   </div>
 </section>
 
-<section class="band band-cream" id="announcements">
+<section class="band band-lime" id="announcements">
   <div class="container">
     <div class="editorial-split">
       <div>
-        <h2 class="display-heading">Send Announcement</h2>
+        <h2 class="display-heading">{{ t('send_announcement') }}</h2>
         <p class="section-subtitle" style="margin-bottom: 1.5rem;">
-          Deliver an announcement to every member of {{ club.name }} in-app{% if smtp_configured %} and directly to their Gmail inbox{% endif %}. Members who are offline will see it next time they sign in.
+          {{ t('send_announcement_sub', club=club.name) }}
         </p>
 
         {% if announcements %}
-          <h3 class="display-subheading" style="font-size: 1.45rem; margin-bottom: 0.85rem;">Recent Announcements</h3>
+          <h3 class="display-subheading" style="font-size: 1.45rem; margin-bottom: 0.85rem;">{{ t('recent_announcements') }}</h3>
           <div class="notification-list">
             {% for ann in announcements[:4] %}
               <div class="cream-panel" style="padding: 1.1rem 1.25rem;">
@@ -327,7 +270,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
           <div class="form-group">
-            <label class="form-label" for="announcement-title">Subject <span class="required-mark">*</span></label>
+            <label class="form-label" for="announcement-title">{{ t('field_subject') }} <span class="required-mark">*</span></label>
             <input
               class="form-input"
               type="text"
@@ -341,7 +284,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="announcement-message">Message <span class="required-mark">*</span></label>
+            <label class="form-label" for="announcement-message">{{ t('field_message') }} <span class="required-mark">*</span></label>
             <textarea
               class="form-textarea"
               id="announcement-message"
@@ -353,7 +296,7 @@
           </div>
 
           <div style="margin-top: 0.25rem;">
-            <button type="submit" class="btn btn-primary btn-block">Send Announcement</button>
+            <button type="submit" class="btn btn-primary btn-block">{{ t('btn_send_announcement') }}</button>
           </div>
         </form>
       </div>

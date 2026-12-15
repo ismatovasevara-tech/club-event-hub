@@ -3,10 +3,10 @@
 {% block title %}{{ event.title }} — {{ club.name }}{% endblock %}
 
 {% block content %}
-<section class="band band-pink {% if current_user.role != 'admin' %}band-fill{% endif %}">
+<section class="band band-pink">
   <div class="container">
     <a class="back-link" href="{{ url_for('member.upcoming_events') if event.is_upcoming else url_for('member.past_events') }}">
-      &larr; Back to Events
+      &larr; {{ t('btn_back_events') }}
     </a>
 
     <div class="detail-split">
@@ -24,15 +24,15 @@
       <article class="detail-info-panel">
         <div class="badge-group">
           {% if event.display_status == 'Cancelled' %}
-            <span class="badge badge-cancelled">Cancelled</span>
+            <span class="badge badge-cancelled">{{ t('status_cancelled') }}</span>
           {% elif event.display_status == 'Past' %}
-            <span class="badge badge-past">Past</span>
+            <span class="badge badge-past">{{ t('status_past') }}</span>
           {% else %}
-            <span class="badge badge-upcoming">Upcoming</span>
+            <span class="badge badge-upcoming">{{ t('status_upcoming') }}</span>
           {% endif %}
 
           {% if event.is_registered %}
-            <span class="badge badge-registered">Signed Up</span>
+            <span class="badge badge-registered">{{ t('badge_signed_up') }}</span>
           {% endif %}
         </div>
 
@@ -40,7 +40,7 @@
 
         {% if event.is_cancelled %}
           <div class="alert alert-error" role="alert">
-            <strong>This event has been cancelled.</strong>
+            <strong>{{ t('event_cancelled_alert') }}</strong>
             {% if event.cancellation_reason %}
               <div style="margin-top: 0.25rem;">Reason: {{ event.cancellation_reason }}</div>
             {% endif %}
@@ -49,62 +49,75 @@
 
         <div class="detail-facts">
           <div>
-            <div class="fact-label">Date</div>
+            <div class="fact-label">{{ t('label_date') }}</div>
             <div class="fact-value">{{ event.date_display }}</div>
           </div>
           <div>
-            <div class="fact-label">Start Time</div>
+            <div class="fact-label">{{ t('label_start_time') }}</div>
             <div class="fact-value">{{ event.time_display }} ({{ club.timezone }})</div>
           </div>
           <div>
-            <div class="fact-label">Location</div>
-            <div class="fact-value">{{ event.location }}</div>
+            <div class="fact-label">{{ t('label_location') }}</div>
+            <div class="fact-value">
+              {{ event.location }}
+              {% if event.location_url %}
+                <div style="margin-top: 0.35rem;">
+                  <a href="{{ event.location_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm map-link-btn">
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M10 17s-5.5-4.4-5.5-9a5.5 5.5 0 1 1 11 0c0 4.6-5.5 9-5.5 9z" />
+                      <circle cx="10" cy="8" r="2" />
+                    </svg>
+                    <span>{{ t('label_location_map') }}</span>
+                  </a>
+                </div>
+              {% endif %}
+            </div>
           </div>
           <div>
-            <div class="fact-label">Price</div>
-            <div class="fact-value">{{ event.price_display }}</div>
+            <div class="fact-label">{{ t('label_price') }}</div>
+            <div class="fact-value">{{ t('badge_free') if event.price_uzs == 0 else event.price_display }}</div>
           </div>
         </div>
 
         <div class="lime-registration-box">
           <div class="lime-reg-stats">
             <div>
-              <div class="fact-label">Remaining Places</div>
+              <div class="fact-label">{{ t('label_remaining_places') }}</div>
               <div class="lime-places-count">
-                {{ event.remaining_places }} of {{ event.capacity }} remaining
+                {{ t('places_remaining', rem=event.remaining_places, cap=event.capacity) }}
               </div>
               <div style="font-size: 0.85rem; font-weight: 600; margin-top: 0.2rem;">
-                Confirmed participants: {{ event.registered_count }} / {{ event.capacity }}
+                {{ t('confirmed_participants_count', cnt=event.registered_count, cap=event.capacity) }}
               </div>
             </div>
-            <div class="lime-price-tag">{{ event.price_display }}</div>
+            <div class="lime-price-tag">{{ t('badge_free') if event.price_uzs == 0 else event.price_display }}</div>
           </div>
 
           {% if event.is_cancelled %}
             <div class="alert alert-error" style="margin: 0;">
-              Registration is closed because this event has been cancelled.
+              {{ t('event_cancelled_closed') }}
             </div>
           {% elif event.is_past %}
             <div class="alert alert-info" style="margin: 0;">
-              Registration is closed because this event has already started.
+              {{ t('event_past_closed') }}
             </div>
           {% elif event.is_registered %}
             <div style="font-size: 0.92rem; font-weight: 600;">
-              Your place is reserved and listed in <a href="{{ url_for('member.my_events') }}">My Events</a>. You can withdraw any time before the event starts.
+              {{ t('event_reserved_note') }}
             </div>
             <form method="post" action="{{ url_for('member.event_withdraw', event_id=event.id) }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit" class="btn btn-primary btn-block">Withdraw</button>
+              <button type="submit" class="btn btn-primary btn-block">{{ t('btn_withdraw') }}</button>
             </form>
           {% elif event.is_full %}
             <div class="alert alert-warning" style="margin: 0;">
-              This event is full. No places are remaining.
+              {{ t('event_full_alert') }}
             </div>
-            <button type="button" class="btn btn-primary btn-block" disabled>Event Full</button>
+            <button type="button" class="btn btn-primary btn-block" disabled>{{ t('btn_event_full') }}</button>
           {% else %}
             <form method="post" action="{{ url_for('member.event_signup', event_id=event.id) }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit" class="btn btn-primary btn-block">Sign Up</button>
+              <button type="submit" class="btn btn-primary btn-block">{{ t('btn_sign_up') }}</button>
             </form>
           {% endif %}
         </div>
@@ -112,77 +125,120 @@
         {% if current_user.role != 'admin' %}
           <div class="ask-admin-callout">
             <div class="ask-admin-callout-copy">
-              <strong>Have a question about this event?</strong>
-              <span>Message the club organizer directly and get a personal reply.</span>
+              <strong>{{ t('ask_admin_title') }}</strong>
+              <span>{{ t('ask_admin_desc') }}</span>
             </div>
             <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm ask-admin-btn">
               <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M17 10c0 3.6-3.1 6.5-7 6.5-1.1 0-2.1-.2-3-.6L3 17l1.2-3.2C3.4 12.7 3 11.4 3 10c0-3.6 3.1-6.5 7-6.5s7 2.9 7 6.5z" />
               </svg>
-              <span>Ask Admin a Question</span>
+              <span>{{ t('btn_ask_admin_question') }}</span>
             </a>
           </div>
         {% endif %}
 
         <div>
-          <h2 class="display-subheading" style="font-size: 1.45rem; margin-bottom: 0.45rem;">About This Event</h2>
+          <h2 class="display-subheading" style="font-size: 1.45rem; margin-bottom: 0.45rem;">{{ t('about_event') }}</h2>
           {% if event.description %}
             <p class="description-text">{{ event.description }}</p>
           {% else %}
-            <p class="description-text" style="color: var(--hc-brown-soft);">
-              No additional description or notes were provided for this event.
-            </p>
+            <p class="description-text" style="color: var(--hc-brown-soft);">{{ t('no_description') }}</p>
           {% endif %}
         </div>
 
         <p class="price-note">
-          Note: Event prices in {{ club.currency }} are informational only. Online payments are not collected on this site.
+          {{ t('price_note', currency=club.currency) }}
         </p>
       </article>
     </div>
   </div>
 </section>
 
-{% if current_user.role == 'admin' %}
+<section class="band band-cream band-tight" id="participants">
+  <div class="container">
+    <div class="section-header" style="margin-bottom: 1.25rem;">
+      <div>
+        <h2 class="display-subheading">{{ t('whos_going_heading', count=participants|length) }}</h2>
+        <p class="section-subtitle">{{ t('whos_going_subtitle') }}</p>
+      </div>
+      {% if current_user.role == 'admin' %}
+        <div class="catalogue-header-actions">
+          {% if event.is_upcoming %}
+            <a href="{{ url_for('admin.edit_event_view', event_id=event.id) }}" class="btn btn-primary btn-sm">{{ t('btn_edit_event') }}</a>
+            <a href="{{ url_for('admin.cancel_event_view', event_id=event.id) }}" class="btn btn-outline-danger btn-sm">{{ t('btn_cancel_event') }}</a>
+          {% else %}
+            <a href="{{ url_for('admin.create_post_view', event_id=event.id) }}" class="btn btn-lime btn-sm">{{ t('btn_add_post') }}</a>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+
+    {% if participants %}
+      <div class="participants-grid">
+        {% for person in participants %}
+          <div class="participant-chip-card">
+            <span class="chat-avatar-circle" aria-hidden="true">
+              {% if person.avatar_url %}
+                <img src="{{ person.avatar_url }}" alt="" class="participant-avatar-img">
+              {% else %}
+                {{ person.display_name[:1]|upper }}
+              {% endif %}
+            </span>
+            <div class="participant-chip-info">
+              <strong>{{ person.display_name }}</strong>
+              <span class="participant-chip-meta">
+                {% if person.email and person.email != person.display_name %}
+                  {{ person.email }} &middot;
+                {% endif %}
+                {{ person.registered_at_display }}
+              </span>
+            </div>
+            {% if current_user.role == 'admin' and person.role != 'admin' %}
+              <a href="{{ url_for('admin.message_thread', member_id=person.id) }}" class="btn btn-secondary btn-sm">{{ t('btn_open_chat') }}</a>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state" style="padding: 1.75rem 1.25rem;">
+        <p style="margin: 0;">{{ t('whos_going_empty') }}</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+{% if event_posts %}
 <section class="band band-lime band-tight">
   <div class="container">
-    <div class="editorial-split">
+    <div class="section-header" style="margin-bottom: 1.25rem;">
       <div>
-        <h2 class="display-subheading">Admin Controls</h2>
-        <p class="section-subtitle" style="margin-bottom: 1.25rem;">
-          Manage this event or review confirmed participants.
-        </p>
-        {% if event.is_upcoming %}
-          <div class="form-actions">
-            <a href="{{ url_for('admin.edit_event_view', event_id=event.id) }}" class="btn btn-primary">Edit Event</a>
-            <a href="{{ url_for('admin.cancel_event_view', event_id=event.id) }}" class="btn btn-outline-danger">Cancel Event</a>
+        <h2 class="display-subheading">{{ t('recap_section_title') }}</h2>
+        <p class="section-subtitle">{{ t('recap_section_sub') }}</p>
+      </div>
+    </div>
+    <div class="recap-posts-feed">
+      {% for post in event_posts %}
+        <article class="recap-post-card">
+          <div class="recap-post-header">
+            <div>
+              <h3 class="display-subheading" style="font-size: 1.55rem;">{{ post.title }}</h3>
+              <div class="recap-post-author">{{ t('recap_posted_by', author=post.author_display) }} &middot; {{ post.created_at_display }}</div>
+            </div>
           </div>
-        {% else %}
-          <p style="font-weight: 600; margin: 0;">Only upcoming scheduled events can be edited or cancelled.</p>
-        {% endif %}
-      </div>
-
-      <div class="cream-panel">
-        <h3 class="display-subheading" style="font-size: 1.5rem; margin-bottom: 0.75rem;">
-          Confirmed Participants ({{ participants|length }})
-        </h3>
-        {% if participants %}
-          <ul style="margin: 0; padding-left: 1.2rem; display: grid; gap: 0.45rem; font-weight: 600;">
-            {% for person in participants %}
-              <li>
-                {{ person.display_name }}
-                {% if person.email and person.email != person.display_name %}
-                  <span style="font-weight: 500; color: var(--hc-brown-soft); font-size: 0.85rem;">({{ person.email }})</span>
-                {% endif %}
-                <span style="font-weight: 400; color: var(--hc-brown-soft); font-size: 0.84rem;">&middot; {{ person.registered_at_display }}</span>
-                <a href="{{ url_for('admin.message_thread', member_id=person.id) }}" style="margin-left: 0.4rem; font-size: 0.82rem; font-weight: 700;">Chat</a>
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p style="margin: 0; color: var(--hc-brown-soft);">No participants registered yet.</p>
-        {% endif %}
-      </div>
+          {% if post.photos %}
+            <div class="recap-photo-grid {% if post.photos|length == 1 %}is-single{% elif post.photos|length == 2 %}is-double{% endif %}">
+              {% for photo_url in post.photos %}
+                <a href="{{ photo_url }}" target="_blank" rel="noopener noreferrer" class="recap-photo-item">
+                  <img src="{{ photo_url }}" alt="{{ post.title }} photo {{ loop.index }}" loading="lazy">
+                </a>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% if post.caption %}
+            <p class="recap-post-caption">{{ post.caption }}</p>
+          {% endif %}
+        </article>
+      {% endfor %}
     </div>
   </div>
 </section>

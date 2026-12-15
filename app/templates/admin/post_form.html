@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('recap_form_title') }} — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <a class="back-link" href="{{ url_for('member.past_events') }}">&larr; {{ t('tab_past') }}</a>
+
+    <div class="section-header">
+      <div>
+        <h1 class="display-heading">{{ t('recap_form_title') }}</h1>
+        <p class="section-subtitle">{{ t('recap_form_sub') }}</p>
+      </div>
+    </div>
+
+    <div class="cream-panel" style="max-width: 780px; border: 2px solid var(--hc-brown);">
+      {% if errors %}
+        <div class="alert alert-error" role="alert" style="margin-bottom: 1.25rem;">
+          <strong>{{ t('fix_errors') }}</strong>
+          <ul>
+            {% for err in errors %}
+              <li>{{ err }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+
+      <form
+        method="post"
+        action="{{ url_for('admin.create_post_view') }}"
+        enctype="multipart/form-data"
+        class="form-grid"
+        novalidate
+      >
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-group">
+          <label class="form-label" for="post-event-id">{{ t('recap_field_event') }}</label>
+          <select class="form-input" id="post-event-id" name="event_id">
+            <option value="">{{ t('recap_field_event_none') }}</option>
+            {% for ev in selectable_events %}
+              <option value="{{ ev.id }}" {% if form_values.event_id == (ev.id|string) %}selected{% endif %}>
+                {{ ev.title }} ({{ ev.date_display }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="post-title">{{ t('recap_field_title') }} <span class="required-mark">*</span></label>
+          <input
+            class="form-input"
+            type="text"
+            id="post-title"
+            name="title"
+            maxlength="180"
+            value="{{ form_values.title }}"
+            placeholder="e.g., Highlights from our Autumn Photography Walk"
+            required
+          >
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="post-photos">{{ t('recap_field_photos') }}</label>
+          <input
+            class="file-input"
+            type="file"
+            id="post-photos"
+            name="post_photos"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            multiple
+          >
+          <span class="form-hint">{{ t('recap_field_photos_hint') }}</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="post-caption">{{ t('recap_field_caption') }}</label>
+          <textarea
+            class="form-textarea"
+            id="post-caption"
+            name="caption"
+            maxlength="4000"
+            placeholder="Share memories, thank participants, and write notes underneath the photos..."
+            style="min-height: 140px;"
+          >{{ form_values.caption }}</textarea>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">{{ t('btn_publish_post') }}</button>
+          <a href="{{ url_for('member.past_events') }}" class="btn btn-secondary">{{ t('btn_cancel_action') }}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

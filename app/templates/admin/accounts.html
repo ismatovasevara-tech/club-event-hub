@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('accounts_heading') }} — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-brown band-tight">
+  <div class="container">
+    <div class="section-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="display-heading">{{ t('accounts_heading') }} ({{ member_count }})</h1>
+        <p class="section-subtitle">{{ t('accounts_sub', club=club.name) }}</p>
+      </div>
+      <div class="catalogue-header-actions">
+        <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-pink-pop btn-sm">{{ t('btn_open_chat_inbox') }}</a>
+        <a href="{{ url_for('admin.dashboard') }}" class="btn btn-lime btn-sm">&larr; {{ t('btn_back_admin') }}</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band band-pink band-fill">
+  <div class="container">
+    {% if members %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>{{ t('th_member_email') }}</th>
+              <th>{{ t('th_name') }}</th>
+              <th>{{ t('th_role') }}</th>
+              <th>{{ t('th_joined', tz=club.timezone) }}</th>
+              <th>{{ t('th_events_signed_up') }}</th>
+              <th>{{ t('th_direct_chat') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for person in members %}
+              <tr>
+                <td>
+                  <strong>{{ person.email or person.username }}</strong>
+                  {% if person.email and person.username != person.email %}
+                    <div style="font-size: 0.8rem; color: var(--hc-brown-soft);">@{{ person.username }}</div>
+                  {% endif %}
+                </td>
+                <td>{{ person.full_name or '—' }}</td>
+                <td>
+                  <span class="badge {% if person.role == 'admin' %}badge-upcoming{% else %}badge-role{% endif %}">
+                    {{ t('role_admin') if person.role == 'admin' else t('role_member') }}
+                  </span>
+                </td>
+                <td style="white-space: nowrap;">{{ person.created_at_display }}</td>
+                <td style="font-weight: 700;">{{ person.registered_events_count }}</td>
+                <td>
+                  {% if person.role != 'admin' %}
+                    <a href="{{ url_for('admin.message_thread', member_id=person.id) }}" class="btn {% if person.unread_chat_count > 0 %}btn-pink-pop{% else %}btn-secondary{% endif %} btn-sm">
+                      <span>{{ t('btn_reply') if person.unread_chat_count > 0 else t('btn_open_chat') }}</span>
+                      {% if person.unread_chat_count > 0 %}
+                        <span class="unread-pill" style="margin-left: 0.35rem;">{{ person.unread_chat_count }}</span>
+                      {% endif %}
+                    </a>
+                  {% else %}
+                    <span style="font-size: 0.84rem; color: var(--hc-brown-soft);">{{ t('role_admin') }}</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h2>{{ t('accounts_heading') }}</h2>
+        <p>{{ t('accounts_sub', club=club.name) }}</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -54,6 +54,33 @@ def save_uploaded_image(file_storage: Any, upload_root: str, subdir: str) -> str
     return safe_name
 
 
+def save_uploaded_images(
+    file_storages: list[Any],
+    upload_root: str,
+    subdir: str,
+    max_files: int = 8,
+) -> list[str]:
+    """Validate and save multiple uploaded images, rolling back on error."""
+    non_empty = [
+        f for f in (file_storages or [])
+        if f is not None and (getattr(f, "filename", None) or "").strip()
+    ]
+    if len(non_empty) > max_files:
+        raise ValueError(f"You can upload up to {max_files} photos per post.")
+
+    saved: list[str] = []
+    try:
+        for file_storage in non_empty:
+            filename = save_uploaded_image(file_storage, upload_root, subdir)
+            if filename:
+                saved.append(filename)
+    except Exception:
+        for name in saved:
+            delete_uploaded_image(upload_root, subdir, name)
+        raise
+    return saved
+
+
 def delete_uploaded_image(upload_root: str, subdir: str, filename: str | None) -> None:
     """Best-effort cleanup of an old uploaded image file."""
     if not filename:

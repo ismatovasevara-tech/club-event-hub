@@ -6,6 +6,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 from app.db import immediate_transaction
 from app.security import (
@@ -442,6 +443,7 @@ def parse_and_validate_event_form(
     date_str = (form_data.get("date") or "").strip()
     start_time_str = (form_data.get("start_time") or "").strip()
     location = (form_data.get("location") or "").strip()
+    location_url = (form_data.get("location_url") or "").strip()
     price_raw = (form_data.get("price_uzs") or "").strip()
     capacity_raw = (form_data.get("capacity") or "").strip()
     description = (form_data.get("description") or "").strip()
@@ -475,6 +477,14 @@ def parse_and_validate_event_form(
         errors.append("Location is required.")
     elif len(location) > 200:
         errors.append("Location must be 200 characters or fewer.")
+
+    if location_url:
+        if len(location_url) > 500:
+            errors.append("Location link must be 500 characters or fewer.")
+        else:
+            parsed_url = urlparse(location_url)
+            if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+                errors.append("Location link must be a valid URL starting with https:// or http://.")
 
     price_uzs: int | None = None
     if price_raw == "":
@@ -517,6 +527,7 @@ def parse_and_validate_event_form(
         "title": title,
         "start_at_utc": start_at_utc,
         "location": location,
+        "location_url": location_url,
         "price_uzs": price_uzs,
         "capacity": capacity,
         "description": description,
@@ -562,6 +573,7 @@ def enrich_event(
             "date_input": format_event_date_input(data["start_at_utc"], tz_name),
             "time_input": format_event_time_input(data["start_at_utc"], tz_name),
             "price_display": format_price_uzs(int(data["price_uzs"]), currency),
+            "location_url": (data.get("location_url") or "").strip(),
             "image_url": (
                 f"/uploads/events/{data['image_filename']}"
                 if data.get("image_filename")
@@ -750,10 +762,10 @@ def get_event_detail(
 
 
 def list_event_participants(conn: sqlite3.Connection, event_id: int, tz_name: str) -> list[dict[str, Any]]:
-    """List confirmed participants for an event (admin view)."""
+    """List confirmed participants for an event (visible to members and admins)."""
     rows = conn.execute(
         """
-        SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.role, r.created_at
+        SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.avatar_filename, u.role, r.created_at
         FROM Registrations r
         JOIN Users u ON u.id = r.user_id
         WHERE r.event_id = ?
@@ -766,6 +778,9 @@ def list_event_participants(conn: sqlite3.Connection, event_id: int, tz_name: st
         item = dict(row)
         item["email"] = row["email"] or ""
         item["display_name"] = format_user_display_name(row)
+        item["avatar_url"] = (
+            f"/uploads/profiles/{row['avatar_filename']}" if row["avatar_filename"] else None
+        )
         item["registered_at_display"] = format_timestamp(row["created_at"], tz_name)
         result.append(item)
     return result
@@ -859,15 +874,16 @@ def create_event(
         cursor = conn.execute(
             """
             INSERT INTO Events (
-                title, start_at_utc, location, price_uzs, capacity, description,
+                title, start_at_utc, location, location_url, price_uzs, capacity, description,
                 image_filename, status, created_by, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)
             """,
             (
                 cleaned["title"],
                 cleaned["start_at_utc"],
                 cleaned["location"],
+                cleaned["location_url"],
                 cleaned["price_uzs"],
                 cleaned["capacity"],
                 cleaned["description"],
@@ -966,18 +982,22 @@ def update_event(
         conn.execute(
             """
             UPDATE Events
-            SET title = ?, start_at_utc = ?, location = ?, price_uzs = ?,
-                capacity = ?, description = ?, image_filename = ?, updated_at = ?
+            SET title = ?, start_at_utc = ?, location = ?, location_url = ?, price_uzs = ?,
+                capacity = ?, description = ?, image_filename = ?,
+                reminder_sent_at = CASE WHEN start_at_utc != ? THEN NULL ELSE reminder_sent_at END,
+                updated_at = ?
             WHERE id = ?
             """,
             (
                 cleaned["title"],
                 cleaned["start_at_utc"],
                 cleaned["location"],
+                cleaned["location_url"],
                 cleaned["price_uzs"],
                 cleaned["capacity"],
                 cleaned["description"],
                 final_image,
+                cleaned["start_at_utc"],
                 now_iso,
                 event_id,
             ),
@@ -1304,6 +1324,7 @@ def list_user_notifications(
         "event_cancelled": "Cancellation",
         "announcement": "Announcement",
         "support_message": "Direct Message",
+        "event_reminder": "24h Reminder",
     }
 
     result: list[dict[str, Any]] = []
@@ -1734,3 +1755,275 @@ def get_member_unread_chat_count(conn: sqlite3.Connection, member_id: int) -> in
         (member_id,),
     ).fetchone()
     return int(row["cnt"])
+
+
+# ---------------------------------------------------------------------------
+# Past Events Recap Posts (Photos + Captions)
+# ---------------------------------------------------------------------------
+
+
+def create_event_post(
+    conn: sqlite3.Connection,
+    admin_user_id: int,
+    title: str,
+    caption: str,
+    event_id: int | None,
+    photo_filenames: list[str],
+    tz_name: str,
+    now_utc: datetime,
+) -> dict[str, Any]:
+    """Publish a photo & caption recap post shown in the Past Events section."""
+    clean_title = (title or "").strip()
+    clean_caption = (caption or "").strip()
+    errors: list[str] = []
+
+    if not clean_title:
+        errors.append("Post title is required.")
+    elif len(clean_title) > 180:
+        errors.append("Post title must be 180 characters or fewer.")
+
+    if len(clean_caption) > 4000:
+        errors.append("Caption must be 4,000 characters or fewer.")
+
+    if not clean_caption and not photo_filenames:
+        errors.append("Please add at least one photo or write a caption for the post.")
+
+    if errors:
+        raise ServiceError(errors)
+
+    now_iso = to_utc_iso(now_utc)
+    verified_event_id: int | None = None
+
+    with immediate_transaction(conn):
+        if event_id is not None:
+            ev_row = conn.execute(
+                "SELECT id FROM Events WHERE id = ?",
+                (event_id,),
+            ).fetchone()
+            if ev_row is not None:
+                verified_event_id = int(ev_row["id"])
+
+        cursor = conn.execute(
+            """
+            INSERT INTO EventPosts (event_id, title, caption, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (verified_event_id, clean_title, clean_caption, admin_user_id, now_iso),
+        )
+        post_id = int(cursor.lastrowid)
+
+        if photo_filenames:
+            conn.executemany(
+                """
+                INSERT INTO EventPostPhotos (post_id, image_filename, sort_order, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                [
+                    (post_id, fname, idx, now_iso)
+                    for idx, fname in enumerate(photo_filenames)
+                ],
+            )
+
+    posts = list_event_posts(conn, tz_name, post_id=post_id)
+    assert posts
+    return posts[0]
+
+
+def list_event_posts(
+    conn: sqlite3.Connection,
+    tz_name: str,
+    *,
+    event_id: int | None = None,
+    post_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Return event recap posts with their attached photo galleries, newest first."""
+    where_clauses: list[str] = []
+    params: list[Any] = []
+    if event_id is not None:
+        where_clauses.append("p.event_id = ?")
+        params.append(event_id)
+    if post_id is not None:
+        where_clauses.append("p.id = ?")
+        params.append(post_id)
+
+    where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+    rows = conn.execute(
+        f"""
+        SELECT
+            p.id,
+            p.event_id,
+            p.title,
+            p.caption,
+            p.created_at,
+            u.username AS author_username,
+            u.email AS author_email,
+            u.first_name AS author_first_name,
+            u.last_name AS author_last_name,
+            e.title AS event_title,
+            e.start_at_utc AS event_start_at_utc
+        FROM EventPosts p
+        LEFT JOIN Users u ON u.id = p.created_by
+        LEFT JOIN Events e ON e.id = p.event_id
+        {where_sql}
+        ORDER BY p.created_at DESC, p.id DESC
+        """,
+        params,
+    ).fetchall()
+
+    if not rows:
+        return []
+
+    post_ids = [int(r["id"]) for r in rows]
+    placeholders = ",".join("?" for _ in post_ids)
+    photo_rows = conn.execute(
+        f"""
+        SELECT post_id, image_filename
+        FROM EventPostPhotos
+        WHERE post_id IN ({placeholders})
+        ORDER BY sort_order ASC, id ASC
+        """,
+        post_ids,
+    ).fetchall()
+
+    photos_by_post: dict[int, list[str]] = {pid: [] for pid in post_ids}
+    for pr in photo_rows:
+        photos_by_post[int(pr["post_id"])].append(f"/uploads/posts/{pr['image_filename']}")
+
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        full_name = f"{(row['author_first_name'] or '').strip()} {(row['author_last_name'] or '').strip()}".strip()
+        author_display = full_name or row["author_email"] or row["author_username"] or "Club Admin"
+        result.append(
+            {
+                "id": row["id"],
+                "event_id": row["event_id"],
+                "event_title": row["event_title"] or "",
+                "event_date_display": (
+                    format_event_date(row["event_start_at_utc"], tz_name)
+                    if row["event_start_at_utc"]
+                    else ""
+                ),
+                "title": row["title"],
+                "caption": row["caption"],
+                "author_display": author_display,
+                "photos": photos_by_post.get(int(row["id"]), []),
+                "created_at": row["created_at"],
+                "created_at_display": format_timestamp(row["created_at"], tz_name),
+            }
+        )
+    return result
+
+
+def delete_event_post(conn: sqlite3.Connection, post_id: int) -> list[str]:
+    """Delete a recap post and return its photo filenames for disk cleanup."""
+    with immediate_transaction(conn):
+        existing = conn.execute("SELECT id FROM EventPosts WHERE id = ?", (post_id,)).fetchone()
+        if existing is None:
+            raise ServiceError("Post not found.", status_code=404)
+        photo_rows = conn.execute(
+            "SELECT image_filename FROM EventPostPhotos WHERE post_id = ?",
+            (post_id,),
+        ).fetchall()
+        filenames = [str(r["image_filename"]) for r in photo_rows]
+        conn.execute("DELETE FROM EventPosts WHERE id = ?", (post_id,))
+    return filenames
+
+
+# ---------------------------------------------------------------------------
+# Automated 1-Day-Before Event Email & In-App Reminders (to Everyone)
+# ---------------------------------------------------------------------------
+
+
+def process_due_event_reminders(
+    conn: sqlite3.Connection,
+    tz_name: str,
+    currency: str,
+    now_utc: datetime,
+) -> list[dict[str, Any]]:
+    """Find scheduled events starting within 24 hours that haven't sent reminders yet.
+
+    Atomically marks each event as reminded, creates in-app reminder notifications
+    for every club account, and returns email payloads ready for dispatch_emails().
+    """
+    now_iso = to_utc_iso(now_utc)
+    window_end_iso = to_utc_iso(now_utc + timedelta(hours=24))
+
+    candidates = conn.execute(
+        """
+        SELECT id FROM Events
+        WHERE status = 'scheduled'
+          AND reminder_sent_at IS NULL
+          AND start_at_utc > ?
+          AND start_at_utc <= ?
+        ORDER BY start_at_utc ASC, id ASC
+        """,
+        (now_iso, window_end_iso),
+    ).fetchall()
+
+    email_payloads: list[dict[str, Any]] = []
+    for cand in candidates:
+        event_id = int(cand["id"])
+        with immediate_transaction(conn):
+            ev = conn.execute(
+                """
+                SELECT id, title, start_at_utc, location, location_url, price_uzs, status, reminder_sent_at
+                FROM Events
+                WHERE id = ?
+                """,
+                (event_id,),
+            ).fetchone()
+            if (
+                ev is None
+                or ev["status"] != "scheduled"
+                or ev["reminder_sent_at"] is not None
+                or ev["start_at_utc"] <= now_iso
+                or ev["start_at_utc"] > window_end_iso
+            ):
+                continue
+
+            conn.execute(
+                "UPDATE Events SET reminder_sent_at = ? WHERE id = ?",
+                (now_iso, event_id),
+            )
+
+            date_disp = format_event_date(ev["start_at_utc"], tz_name)
+            time_disp = format_event_time(ev["start_at_utc"], tz_name)
+            price_disp = format_price_uzs(int(ev["price_uzs"]), currency)
+
+            notif_title = f"Reminder (Tomorrow): {ev['title']}"
+            notif_message = (
+                f"Reminder: \"{ev['title']}\" is coming up on {date_disp} at {time_disp} "
+                f"({tz_name}) at {ev['location']}. Price: {price_disp}."
+            )
+            if (ev["location_url"] or "").strip():
+                notif_message += f" Map: {ev['location_url'].strip()}"
+            link_url = f"/events/{event_id}"
+
+            user_rows = conn.execute("SELECT id, email FROM Users").fetchall()
+            if user_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO Notifications (user_id, event_id, kind, title, message, link_url, is_read, created_at)
+                    VALUES (?, ?, 'event_reminder', ?, ?, ?, 0, ?)
+                    """,
+                    [
+                        (u["id"], event_id, notif_title, notif_message, link_url, now_iso)
+                        for u in user_rows
+                    ],
+                )
+
+            recipient_emails = sorted(
+                {normalize_email(u["email"]) for u in user_rows if is_valid_email(u["email"])}
+            )
+            if recipient_emails:
+                email_payloads.append(
+                    {
+                        "event_id": event_id,
+                        "recipients": recipient_emails,
+                        "subject": notif_title,
+                        "body": notif_message,
+                        "link_path": link_url,
+                    }
+                )
+
+    return email_payloads

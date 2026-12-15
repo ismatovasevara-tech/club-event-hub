@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 
-{% block title %}Member Chats — Admin — {{ club.name }}{% endblock %}
+{% block title %}{{ t('nav_member_chats') }} — {{ club.name }}{% endblock %}
 
 {% block content %}
 <section class="band band-brown band-tight">
   <div class="container">
     <div class="section-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="display-heading">Member Chats</h1>
-        <p class="section-subtitle">Separate direct chat conversations organized by member. Select any member on the left to read their questions and reply.</p>
+        <h1 class="display-heading">{{ t('nav_member_chats') }}</h1>
+        <p class="section-subtitle">{{ t('admin_inbox_sub') }}</p>
       </div>
       <div class="catalogue-header-actions">
-        <a href="{{ url_for('admin.dashboard') }}#subscribers" class="btn btn-secondary btn-sm">Registered Members</a>
-        <a href="{{ url_for('admin.dashboard') }}" class="btn btn-lime btn-sm">&larr; Admin Dashboard</a>
+        <a href="{{ url_for('admin.registered_accounts') }}" class="btn btn-secondary btn-sm">{{ t('accounts_heading') }}</a>
+        <a href="{{ url_for('admin.dashboard') }}" class="btn btn-lime btn-sm">&larr; {{ t('btn_back_admin') }}</a>
       </div>
     </div>
   </div>
@@ -23,7 +23,7 @@
     <div class="chat-inbox-shell">
       <aside class="chat-sidebar" aria-label="Member conversations">
         <div class="chat-sidebar-header">
-          <h2 class="display-subheading" style="font-size: 1.35rem; margin: 0;">Conversations ({{ threads|length }})</h2>
+          <h2 class="display-subheading" style="font-size: 1.35rem; margin: 0;">{{ t('conversations_label', count=threads|length) }}</h2>
         </div>
 
         {% if threads %}
@@ -138,13 +138,13 @@
             {% endif %}
 
             <div class="form-group">
-              <label class="form-label" for="admin-reply-body">Reply to {{ selected_member.display_name }} <span class="required-mark">*</span></label>
+              <label class="form-label" for="admin-reply-body">{{ t('reply_to_label', name=selected_member.display_name) }} <span class="required-mark">*</span></label>
               <textarea
                 id="admin-reply-body"
                 name="body"
                 class="form-textarea"
                 maxlength="2000"
-                placeholder="Write your reply..."
+                placeholder="..."
                 required
                 style="min-height: 96px;"
               >{{ reply_body }}</textarea>
@@ -154,14 +154,14 @@
             </div>
 
             <div class="form-actions" style="margin-top: 0;">
-              <button type="submit" class="btn btn-primary">Send Reply</button>
+              <button type="submit" class="btn btn-primary">{{ t('btn_send_reply') }}</button>
             </div>
           </form>
         {% else %}
           <div class="chat-empty-state" style="padding: 3rem 1.5rem;">
             <h2 class="display-subheading" style="font-size: 1.7rem; margin-bottom: 0.45rem;">No Conversations Yet</h2>
             <p>When members ask questions from an event page, each member appears as a separate conversation in the sidebar.</p>
-            <a href="{{ url_for('admin.dashboard') }}#subscribers" class="btn btn-primary btn-sm" style="margin-top: 0.75rem;">View Registered Members</a>
+            <a href="{{ url_for('admin.registered_accounts') }}" class="btn btn-primary btn-sm" style="margin-top: 0.75rem;">{{ t('accounts_heading') }}</a>
           </div>
         {% endif %}
       </section>

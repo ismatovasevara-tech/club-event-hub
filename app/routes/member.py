@@ -17,6 +17,7 @@ from flask import (
     url_for,
 )
 
+from app.i18n import translate
 from app.mailer import dispatch_emails
 from app.routes import (
     get_current_utc,
@@ -30,6 +31,7 @@ from app.services import (
     get_unread_notification_count,
     list_current_events,
     list_event_participants,
+    list_event_posts,
     list_member_chat_messages,
     list_my_events,
     list_past_events,
@@ -145,17 +147,19 @@ def upcoming_events():
     _attach_catalogue_display_fields(events, events)
     ticket_event = _resolve_ticket_event(events, request.args.get("ticket"))
     sold_out_event = _resolve_sold_out_event(events, request.args.get("sold_out"))
+    lang = getattr(g, "lang", "en")
     return render_template(
         "member/events_list.html",
-        page_title="Upcoming Events",
-        page_subtitle=f"Pick a session and claim your ticket right away ({tz_name} time).",
+        page_title=translate(lang, "tab_upcoming"),
+        page_subtitle=translate(lang, "upcoming_subtitle", tz=tz_name),
         active_nav="upcoming",
         events=events,
+        posts=[],
         ticket_event=ticket_event,
         sold_out_event=sold_out_event,
         my_events_count=_count_my_events(db, g.user["id"]),
-        empty_title="No upcoming events yet",
-        empty_message="Check back soon for new club activities and workshops.",
+        empty_title=translate(lang, "empty_upcoming_title"),
+        empty_message=translate(lang, "empty_upcoming_msg"),
     )
 
 
@@ -171,21 +175,23 @@ def current_events():
     _attach_catalogue_display_fields(events, upcoming_pool)
     ticket_event = _resolve_ticket_event(events, request.args.get("ticket"))
     sold_out_event = _resolve_sold_out_event(events, request.args.get("sold_out"))
+    lang = getattr(g, "lang", "en")
     return render_template(
         "member/events_list.html",
-        page_title="Current Events",
-        page_subtitle=f"Club sessions taking place today ({tz_name}).",
+        page_title=translate(lang, "tab_current"),
+        page_subtitle=translate(lang, "current_subtitle", tz=tz_name),
         active_nav="current",
         events=events,
+        posts=[],
         ticket_event=ticket_event,
         sold_out_event=sold_out_event,
         my_events_count=_count_my_events(db, g.user["id"]),
-        empty_title="No events scheduled for today",
-        empty_message="Browse Upcoming Events to reserve a spot for our next gathering.",
+        empty_title=translate(lang, "empty_current_title"),
+        empty_message=translate(lang, "empty_current_msg"),
     )
 
 
-@member_bp.route("/uploads/<any(events, profiles):category>/<filename>", methods=["GET"])
+@member_bp.route("/uploads/<any(events, profiles, posts):category>/<filename>", methods=["GET"])
 @login_required
 def uploaded_media(category: str, filename: str):
     safe_name = Path(filename).name
@@ -199,25 +205,29 @@ def uploaded_media(category: str, filename: str):
 @login_required
 def past_events():
     db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
     events = list_past_events(
         db,
         g.user["id"],
-        current_app.config["CLUB_TIMEZONE"],
+        tz_name,
         current_app.config["CLUB_CURRENCY"],
         get_current_utc(),
     )
     _attach_catalogue_display_fields(events, [])
+    posts = list_event_posts(db, tz_name)
+    lang = getattr(g, "lang", "en")
     return render_template(
         "member/events_list.html",
-        page_title="Past Events",
-        page_subtitle=f"Completed club events ordered from most recent to oldest ({current_app.config['CLUB_TIMEZONE']}).",
+        page_title=translate(lang, "tab_past"),
+        page_subtitle=translate(lang, "past_subtitle", tz=tz_name),
         active_nav="past",
         events=events,
+        posts=posts,
         ticket_event=None,
         sold_out_event=None,
         my_events_count=_count_my_events(db, g.user["id"]),
-        empty_title="No past events yet",
-        empty_message="Events will appear here after their scheduled start time passes.",
+        empty_title=translate(lang, "empty_past_title"),
+        empty_message=translate(lang, "empty_past_msg"),
     )
 
 
@@ -240,9 +250,10 @@ def my_events():
 @member_bp.route("/events/<int:event_id>", methods=["GET"])
 @login_required
 def event_detail(event_id: int):
+    db = get_db()
     tz_name = current_app.config["CLUB_TIMEZONE"]
     event = get_event_detail(
-        get_db(),
+        db,
         event_id,
         g.user["id"],
         tz_name,
@@ -252,14 +263,15 @@ def event_detail(event_id: int):
     if event is None:
         abort(404)
 
-    participants = []
-    if g.user["role"] == "admin":
-        participants = list_event_participants(get_db(), event_id, tz_name)
+    # Everyone signed into the club can see who signed up for this event.
+    participants = list_event_participants(db, event_id, tz_name)
+    event_posts = list_event_posts(db, tz_name, event_id=event_id)
 
     return render_template(
         "member/event_detail.html",
         event=event,
         participants=participants,
+        event_posts=event_posts,
     )
 
 

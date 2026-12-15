@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from typing import Any
 
-from flask import Flask, g, jsonify, render_template, request
+from flask import Flask, g, jsonify, make_response, redirect, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.config import load_config
-from app.db import init_db
-from app.routes import get_csrf_token, get_current_utc, get_db
+from app.db import get_connection, init_db
+from app.i18n import (
+    LANG_COOKIE_NAME,
+    LANGUAGE_OPTIONS,
+    normalize_lang,
+    translate,
+)
+from app.mailer import dispatch_emails
+from app.routes import get_csrf_token, get_current_utc, get_db, is_safe_redirect_url
 from app.routes.admin import admin_bp
 from app.routes.auth import auth_bp
 from app.routes.member import member_bp
@@ -18,7 +27,68 @@ from app.services import (
     get_member_unread_chat_count,
     get_session_user,
     get_unread_notification_count,
+    process_due_event_reminders,
 )
+from app.time_utils import get_now_utc
+
+logger = logging.getLogger(__name__)
+
+
+def run_due_event_reminders(app: Flask) -> tuple[int, int]:
+    """Process all events starting within 24 hours and send email + in-app reminders.
+
+    Returns (events_reminded, emails_queued).
+    """
+    now_provider = app.config.get("NOW_PROVIDER")
+    now_utc = now_provider() if callable(now_provider) else get_now_utc()
+    conn = get_connection(app.config["DATABASE_PATH"])
+    try:
+        payloads = process_due_event_reminders(
+            conn,
+            app.config["CLUB_TIMEZONE"],
+            app.config["CLUB_CURRENCY"],
+            now_utc,
+        )
+    finally:
+        conn.close()
+
+    emails_queued = 0
+    for payload in payloads:
+        emails_queued += dispatch_emails(
+            app.config,
+            recipients=payload["recipients"],
+            subject=payload["subject"],
+            body_text=payload["body"],
+            link_url=payload.get("link_path"),
+        )
+    return len(payloads), emails_queued
+
+
+def _start_reminder_scheduler(app: Flask) -> None:
+    """Run a background daemon loop that checks for due 24-hour event reminders."""
+    stop_event = threading.Event()
+    interval_seconds = int(app.config.get("REMINDER_CHECK_INTERVAL_SECONDS", 300))
+
+    def _loop() -> None:
+        # Short initial delay so startup finishes cleanly before first check.
+        if stop_event.wait(5):
+            return
+        while not stop_event.is_set():
+            try:
+                events_sent, emails_sent = run_due_event_reminders(app)
+                if events_sent > 0:
+                    logger.info(
+                        "Dispatched 24h reminders for %d event(s) (%d email(s) queued).",
+                        events_sent,
+                        emails_sent,
+                    )
+            except Exception as exc:
+                logger.warning("24h reminder check failed: %s", exc)
+            if stop_event.wait(interval_seconds):
+                break
+
+    thread = threading.Thread(target=_loop, name="event-reminder-scheduler", daemon=True)
+    thread.start()
 
 
 def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
@@ -32,8 +102,12 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     # Ensure database schema exists on startup (idempotent).
     init_db(app.config["DATABASE_PATH"])
 
+    if not app.config.get("TESTING"):
+        _start_reminder_scheduler(app)
+
     @app.before_request
     def load_authenticated_user() -> None:
+        g.lang = normalize_lang(request.cookies.get(LANG_COOKIE_NAME))
         g.user = None
         g.csrf_token = None
         g.unread_notifications = 0
@@ -70,6 +144,11 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
 
     @app.context_processor
     def inject_template_globals() -> dict[str, Any]:
+        lang = getattr(g, "lang", "en")
+
+        def _t(key: str, **kwargs: Any) -> str:
+            return translate(lang, key, **kwargs)
+
         return {
             "club": {
                 "name": app.config["CLUB_NAME"],
@@ -87,12 +166,31 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
             "current_user": getattr(g, "user", None),
             "unread_notifications": getattr(g, "unread_notifications", 0),
             "unread_chat_count": getattr(g, "unread_chat_count", 0),
+            "current_lang": lang,
+            "language_options": LANGUAGE_OPTIONS,
+            "t": _t,
             "csrf_token": get_csrf_token,
         }
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(member_bp)
     app.register_blueprint(admin_bp)
+
+    @app.route("/set-language/<lang_code>", methods=["GET"])
+    def set_language(lang_code: str):
+        chosen = normalize_lang(lang_code)
+        next_url = request.args.get("next") or ""
+        if not is_safe_redirect_url(next_url):
+            next_url = url_for("member.upcoming_events") if getattr(g, "user", None) else url_for("auth.login")
+        response = make_response(redirect(next_url))
+        response.set_cookie(
+            LANG_COOKIE_NAME,
+            chosen,
+            max_age=365 * 24 * 60 * 60,
+            samesite="Lax",
+            path="/",
+        )
+        return response
 
     @app.route("/healthz", methods=["GET"])
     def healthz():

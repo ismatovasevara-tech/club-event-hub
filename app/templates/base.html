@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ current_lang }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,7 @@
   </style>
 </head>
 <body>
-  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <a href="#main-content" class="skip-link">{{ t('skip_to_main') }}</a>
 
   <header class="site-header">
     <div class="container">
@@ -37,13 +37,24 @@
 
         {% if current_user %}
         <div class="header-right-group">
+          <div class="lang-switcher lang-switcher-desktop" role="group" aria-label="{{ t('lang_label') }}">
+            {% for opt in language_options %}
+              <a
+                href="{{ url_for('set_language', lang_code=opt.code, next=request.full_path.rstrip('?')) }}"
+                class="lang-btn {% if current_lang == opt.code %}is-active{% endif %}"
+                {% if current_lang == opt.code %}aria-current="true"{% endif %}
+                title="{{ opt.name }}"
+              >{{ opt.short }}</a>
+            {% endfor %}
+          </div>
+
           <nav class="account-nav-desktop" aria-label="Account navigation">
             <a
               href="{{ url_for('member.notifications') }}"
               class="account-link {% if request.endpoint == 'member.notifications' %}is-active{% endif %}"
               {% if request.endpoint == 'member.notifications' %}aria-current="page"{% endif %}
             >
-              <span>Notifications</span>
+              <span>{{ t('nav_notifications') }}</span>
               {% if unread_notifications > 0 %}
                 <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
               {% endif %}
@@ -54,7 +65,7 @@
               class="account-link account-link-admin {% if request.blueprint == 'admin' %}is-active{% endif %}"
               {% if request.blueprint == 'admin' %}aria-current="page"{% endif %}
             >
-              <span>Admin Dashboard</span>
+              <span>{{ t('nav_admin_dashboard') }}</span>
               {% if unread_chat_count > 0 %}
                 <span class="unread-pill" aria-label="{{ unread_chat_count }} unread chats">{{ unread_chat_count }}</span>
               {% endif %}
@@ -74,7 +85,7 @@
                 {{ current_user.username[:1]|upper }}
               {% endif %}
             </span>
-            <span>My Profile</span>
+            <span>{{ t('nav_my_profile') }}</span>
           </a>
 
           <button
@@ -90,33 +101,57 @@
               <path d="M3 10h14" />
               <path d="M3 15h14" />
             </svg>
-            <span>Menu</span>
+            <span>{{ t('nav_menu') }}</span>
             {% if unread_notifications > 0 %}
               <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
             {% endif %}
           </button>
         </div>
         {% else %}
-        <nav class="guest-nav" aria-label="Account access">
-          <a href="{{ url_for('auth.login') }}" class="account-link {% if request.endpoint == 'auth.login' %}is-active{% endif %}">
-            Log In
-          </a>
-          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">
-            Create Account
-          </a>
-        </nav>
+        <div class="header-right-group">
+          <div class="lang-switcher" role="group" aria-label="{{ t('lang_label') }}">
+            {% for opt in language_options %}
+              <a
+                href="{{ url_for('set_language', lang_code=opt.code, next=request.full_path.rstrip('?')) }}"
+                class="lang-btn {% if current_lang == opt.code %}is-active{% endif %}"
+                {% if current_lang == opt.code %}aria-current="true"{% endif %}
+                title="{{ opt.name }}"
+              >{{ opt.short }}</a>
+            {% endfor %}
+          </div>
+          <nav class="guest-nav" aria-label="Account access">
+            <a href="{{ url_for('auth.login') }}" class="account-link {% if request.endpoint == 'auth.login' %}is-active{% endif %}">
+              {{ t('nav_login') }}
+            </a>
+            <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">
+              {{ t('nav_create_account') }}
+            </a>
+          </nav>
+        </div>
         {% endif %}
       </div>
 
       {% if current_user %}
       <nav id="mobile-account-drawer" class="mobile-account-drawer" aria-label="Mobile account navigation">
+        <div class="mobile-lang-row">
+          <span class="mobile-lang-label">{{ t('lang_label') }}</span>
+          <div class="lang-switcher" role="group" aria-label="{{ t('lang_label') }}">
+            {% for opt in language_options %}
+              <a
+                href="{{ url_for('set_language', lang_code=opt.code, next=request.full_path.rstrip('?')) }}"
+                class="lang-btn {% if current_lang == opt.code %}is-active{% endif %}"
+                {% if current_lang == opt.code %}aria-current="true"{% endif %}
+              >{{ opt.name }}</a>
+            {% endfor %}
+          </div>
+        </div>
         <a
           href="{{ url_for('auth.profile') }}#my-tickets"
           class="mobile-drawer-item {% if request.endpoint == 'auth.profile' %}is-active{% endif %}"
         >
           <span>
-            <strong>My Profile &amp; My Events</strong>
-            <span class="mobile-drawer-sub">Digital tickets, registered &amp; attended events</span>
+            <strong>{{ t('nav_my_profile_events') }}</strong>
+            <span class="mobile-drawer-sub">{{ t('nav_my_profile_events_sub') }}</span>
           </span>
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 8h10" />
@@ -129,8 +164,8 @@
           {% if request.endpoint == 'member.notifications' %}aria-current="page"{% endif %}
         >
           <span>
-            <strong>Notifications</strong>
-            <span class="mobile-drawer-sub">Club updates &amp; event changes</span>
+            <strong>{{ t('nav_notifications') }}</strong>
+            <span class="mobile-drawer-sub">{{ t('nav_notifications_sub') }}</span>
           </span>
           {% if unread_notifications > 0 %}
             <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
@@ -146,8 +181,8 @@
           class="mobile-drawer-item {% if request.endpoint in ('member.member_messages', 'admin.messages_inbox', 'admin.message_thread') %}is-active{% endif %}"
         >
           <span>
-            <strong>{{ 'Member Chats' if current_user.role == 'admin' else 'Ask Admin / Messages' }}</strong>
-            <span class="mobile-drawer-sub">{{ 'Reply to member questions by user' if current_user.role == 'admin' else 'Ask event questions & read admin replies' }}</span>
+            <strong>{{ t('nav_member_chats') if current_user.role == 'admin' else t('nav_ask_admin_messages') }}</strong>
+            <span class="mobile-drawer-sub">{{ t('nav_member_chats_sub') if current_user.role == 'admin' else t('nav_ask_admin_messages_sub') }}</span>
           </span>
           {% if unread_chat_count > 0 %}
             <span class="unread-pill" aria-label="{{ unread_chat_count }} unread messages">{{ unread_chat_count }}</span>
@@ -165,8 +200,8 @@
           {% if request.blueprint == 'admin' %}aria-current="page"{% endif %}
         >
           <span>
-            <strong>Admin Dashboard</strong>
-            <span class="mobile-drawer-sub">Create, edit &amp; manage club events</span>
+            <strong>{{ t('nav_admin_dashboard') }}</strong>
+            <span class="mobile-drawer-sub">{{ t('nav_admin_dashboard_sub') }}</span>
           </span>
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 8h10" />
@@ -183,21 +218,21 @@
             class="event-tab {% if request.endpoint == 'member.upcoming_events' %}is-active{% endif %}"
             {% if request.endpoint == 'member.upcoming_events' %}aria-current="page"{% endif %}
           >
-            Upcoming Events
+            {{ t('tab_upcoming') }}
           </a>
           <a
             href="{{ url_for('member.current_events') }}"
             class="event-tab {% if request.endpoint == 'member.current_events' %}is-active{% endif %}"
             {% if request.endpoint == 'member.current_events' %}aria-current="page"{% endif %}
           >
-            Current Events
+            {{ t('tab_current') }}
           </a>
           <a
             href="{{ url_for('member.past_events') }}"
             class="event-tab {% if request.endpoint == 'member.past_events' %}is-active{% endif %}"
             {% if request.endpoint == 'member.past_events' %}aria-current="page"{% endif %}
           >
-            Past Events
+            {{ t('tab_past') }}
           </a>
         </div>
       </nav>
@@ -230,7 +265,7 @@
         &nbsp;&middot;&nbsp;
         <span>{{ club.tagline }}</span>
       </div>
-      <span>Time zone: {{ club.timezone }} &middot; Prices in {{ club.currency }}</span>
+      <span>{{ t('footer_tz_currency', tz=club.timezone, currency=club.currency) }}</span>
     </div>
   </footer>
 
