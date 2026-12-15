@@ -14,6 +14,7 @@ from flask import (
     url_for,
 )
 
+from app.mailer import dispatch_emails, is_smtp_configured
 from app.routes import (
     admin_required,
     get_current_utc,
@@ -24,45 +25,83 @@ from app.services import (
     ServiceError,
     cancel_event,
     create_event,
+    format_user_display_name,
+    get_admin_unread_chat_count,
+    get_all_member_emails,
     get_event_detail,
+    list_admin_chat_threads,
     list_all_events_for_admin,
+    list_all_members_for_admin,
+    list_member_chat_messages,
     list_recent_announcements,
+    send_admin_reply,
     send_announcement,
     update_event,
 )
+from app.time_utils import format_timestamp
 from app.uploads import delete_uploaded_image, save_uploaded_image
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
+
+
+def _dispatch_email_payload(payload: dict | None) -> int:
+    if not payload or not payload.get("recipients"):
+        return 0
+    return dispatch_emails(
+        current_app.config,
+        recipients=payload["recipients"],
+        subject=payload["subject"],
+        body_text=payload["body"],
+        link_url=payload.get("link_path"),
+    )
+
+
+def _build_dashboard_context(
+    db,
+    tz_name: str,
+    currency: str,
+    now_utc,
+    *,
+    announcement_form: dict | None = None,
+    announcement_errors: list[str] | None = None,
+) -> dict:
+    events = list_all_events_for_admin(db, g.user["id"], tz_name, currency, now_utc)
+    upcoming_events = [e for e in events if e["display_status"] == "Upcoming"]
+    past_events = [e for e in events if e["display_status"] == "Past"]
+    cancelled_events = [e for e in events if e["display_status"] == "Cancelled"]
+    announcements = list_recent_announcements(db, tz_name)
+    members = list_all_members_for_admin(db, tz_name)
+    chat_threads = list_admin_chat_threads(db, tz_name)
+    unread_chats = get_admin_unread_chat_count(db)
+
+    return {
+        "events": events,
+        "upcoming_count": len(upcoming_events),
+        "past_count": len(past_events),
+        "cancelled_count": len(cancelled_events),
+        "member_count": len(members),
+        "subscriber_count": sum(1 for m in members if m["role"] == "member"),
+        "members": members,
+        "chat_threads": chat_threads,
+        "unread_chat_count": unread_chats,
+        "smtp_configured": is_smtp_configured(current_app.config),
+        "announcements": announcements,
+        "announcement_form": announcement_form or {"title": "", "message": ""},
+        "announcement_errors": announcement_errors or [],
+    }
 
 
 @admin_bp.route("", methods=["GET"])
 @admin_bp.route("/", methods=["GET"])
 @admin_required
 def dashboard():
-    db = get_db()
-    tz_name = current_app.config["CLUB_TIMEZONE"]
-    currency = current_app.config["CLUB_CURRENCY"]
-    now_utc = get_current_utc()
-
-    events = list_all_events_for_admin(db, g.user["id"], tz_name, currency, now_utc)
-    upcoming_events = [e for e in events if e["display_status"] == "Upcoming"]
-    past_events = [e for e in events if e["display_status"] == "Past"]
-    cancelled_events = [e for e in events if e["display_status"] == "Cancelled"]
-    announcements = list_recent_announcements(db, tz_name)
-
-    member_count = int(db.execute("SELECT COUNT(*) AS cnt FROM Users").fetchone()["cnt"])
-
-    return render_template(
-        "admin/dashboard.html",
-        events=events,
-        upcoming_count=len(upcoming_events),
-        past_count=len(past_events),
-        cancelled_count=len(cancelled_events),
-        member_count=member_count,
-        announcements=announcements,
-        announcement_form={"title": "", "message": ""},
-        announcement_errors=[],
+    context = _build_dashboard_context(
+        get_db(),
+        current_app.config["CLUB_TIMEZONE"],
+        current_app.config["CLUB_CURRENCY"],
+        get_current_utc(),
     )
+    return render_template("admin/dashboard.html", **context)
 
 
 @admin_bp.route("/events/new", methods=["GET", "POST"])
@@ -119,10 +158,11 @@ def create_event_view():
                 now_utc=get_current_utc(),
                 image_filename=saved_image,
             )
-            flash(
-                f"Event \"{event['title']}\" has been published and members have been notified.",
-                "success",
-            )
+            emailed = _dispatch_email_payload(event.get("email_payload"))
+            msg = f"Event \"{event['title']}\" has been published and members have been notified."
+            if emailed > 0:
+                msg += f" Email alerts queued for {emailed} address{'es' if emailed != 1 else ''}."
+            flash(msg, "success")
             return redirect(url_for("admin.dashboard"))
         except ServiceError as exc:
             if saved_image:
@@ -222,9 +262,12 @@ def edit_event_view(event_id: int):
             )
             if old_image:
                 delete_uploaded_image(upload_root, "events", old_image)
+            emailed = _dispatch_email_payload(updated_event.get("email_payload"))
             msg = f"Event \"{updated_event['title']}\" has been updated."
             if notified > 0:
                 msg += f" {notified} registered participant{'s were' if notified != 1 else ' was'} notified of the changes."
+            if emailed > 0:
+                msg += f" Email alerts queued for {emailed} address{'es' if emailed != 1 else ''}."
             flash(msg, "success")
             return redirect(url_for("admin.dashboard"))
         except ServiceError as exc:
@@ -282,9 +325,12 @@ def cancel_event_view(event_id: int):
             currency=currency,
             now_utc=now_utc,
         )
+        emailed = _dispatch_email_payload(cancelled.get("email_payload"))
         msg = f"Event \"{cancelled['title']}\" has been cancelled and registration is closed."
         if notified > 0:
             msg += f" {notified} registered participant{'s were' if notified != 1 else ' was'} notified."
+        if emailed > 0:
+            msg += f" Email alerts queued for {emailed} address{'es' if emailed != 1 else ''}."
         flash(msg, "success")
         return redirect(url_for("admin.dashboard"))
     except ServiceError as exc:
@@ -314,26 +360,148 @@ def send_announcement_view():
             message=message,
             now_utc=now_utc,
         )
-        flash(
-            f"Announcement sent to {recipient_count} club member{'s' if recipient_count != 1 else ''}.",
-            "success",
+        email_recipients = get_all_member_emails(db)
+        emailed = dispatch_emails(
+            current_app.config,
+            recipients=email_recipients,
+            subject=f"Announcement: {title.strip()}",
+            body_text=message.strip(),
+            link_url="/notifications",
         )
+        msg = f"Announcement sent to {recipient_count} club member{'s' if recipient_count != 1 else ''}."
+        if emailed > 0:
+            msg += f" Email alerts queued for {emailed} address{'es' if emailed != 1 else ''}."
+        flash(msg, "success")
         return redirect(url_for("admin.dashboard"))
     except ServiceError as exc:
-        events = list_all_events_for_admin(db, g.user["id"], tz_name, currency, now_utc)
-        announcements = list_recent_announcements(db, tz_name)
-        member_count = int(db.execute("SELECT COUNT(*) AS cnt FROM Users").fetchone()["cnt"])
+        context = _build_dashboard_context(
+            db,
+            tz_name,
+            currency,
+            now_utc,
+            announcement_form={"title": title, "message": message},
+            announcement_errors=exc.errors,
+        )
+        return render_template("admin/dashboard.html", **context), 400
+
+
+def _load_member_summary(db, member_id: int, tz_name: str) -> dict | None:
+    row = db.execute(
+        """
+        SELECT
+            u.id, u.username, u.email, u.first_name, u.last_name, u.role, u.created_at,
+            (SELECT COUNT(*) FROM Registrations r WHERE r.user_id = u.id) AS registered_events_count
+        FROM Users u
+        WHERE u.id = ?
+        """,
+        (member_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "email": row["email"] or "",
+        "display_name": format_user_display_name(row),
+        "role": row["role"],
+        "role_display": "Admin" if row["role"] == "admin" else "Member",
+        "created_at_display": format_timestamp(row["created_at"], tz_name),
+        "registered_events_count": int(row["registered_events_count"]),
+    }
+
+
+@admin_bp.route("/messages", methods=["GET"])
+@admin_required
+def messages_inbox():
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    threads = list_admin_chat_threads(db, tz_name)
+    if threads:
+        return redirect(url_for("admin.message_thread", member_id=threads[0]["member_id"]))
+
+    members = list_all_members_for_admin(db, tz_name)
+    return render_template(
+        "admin/messages.html",
+        threads=threads,
+        selected_member=None,
+        messages=[],
+        members=[m for m in members if m["role"] == "member"],
+        reply_body="",
+        reply_errors=[],
+        smtp_configured=is_smtp_configured(current_app.config),
+    )
+
+
+@admin_bp.route("/messages/<int:member_id>", methods=["GET"])
+@admin_required
+def message_thread(member_id: int):
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    selected_member = _load_member_summary(db, member_id, tz_name)
+    if selected_member is None:
+        abort(404)
+
+    messages = list_member_chat_messages(db, member_id, tz_name, mark_read_for="admin")
+    threads = list_admin_chat_threads(db, tz_name)
+    g.unread_chat_count = get_admin_unread_chat_count(db)
+
+    return render_template(
+        "admin/messages.html",
+        threads=threads,
+        selected_member=selected_member,
+        messages=messages,
+        members=[],
+        reply_body="",
+        reply_errors=[],
+        smtp_configured=is_smtp_configured(current_app.config),
+    )
+
+
+@admin_bp.route("/messages/<int:member_id>/reply", methods=["POST"])
+@admin_required
+def message_reply(member_id: int):
+    require_valid_csrf()
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    now_utc = get_current_utc()
+
+    selected_member = _load_member_summary(db, member_id, tz_name)
+    if selected_member is None:
+        abort(404)
+
+    reply_body = request.form.get("body", "")
+    raw_event_id = (request.form.get("event_id") or "").strip()
+    event_id = int(raw_event_id) if raw_event_id.isdigit() else None
+
+    try:
+        _msg, email_payload = send_admin_reply(
+            db,
+            admin_id=g.user["id"],
+            member_id=member_id,
+            body=reply_body,
+            event_id=event_id,
+            tz_name=tz_name,
+            now_utc=now_utc,
+        )
+        emailed = _dispatch_email_payload(email_payload)
+        flash_msg = f"Reply sent to {selected_member['display_name']}."
+        if emailed > 0:
+            flash_msg += " Email notification queued."
+        flash(flash_msg, "success")
+        return redirect(url_for("admin.message_thread", member_id=member_id))
+    except ServiceError as exc:
+        messages = list_member_chat_messages(db, member_id, tz_name)
+        threads = list_admin_chat_threads(db, tz_name)
         return (
             render_template(
-                "admin/dashboard.html",
-                events=events,
-                upcoming_count=sum(1 for e in events if e["display_status"] == "Upcoming"),
-                past_count=sum(1 for e in events if e["display_status"] == "Past"),
-                cancelled_count=sum(1 for e in events if e["display_status"] == "Cancelled"),
-                member_count=member_count,
-                announcements=announcements,
-                announcement_form={"title": title, "message": message},
-                announcement_errors=exc.errors,
+                "admin/messages.html",
+                threads=threads,
+                selected_member=selected_member,
+                messages=messages,
+                members=[],
+                reply_body=reply_body,
+                reply_errors=exc.errors,
+                smtp_configured=is_smtp_configured(current_app.config),
             ),
             400,
         )

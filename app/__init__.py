@@ -13,7 +13,12 @@ from app.routes import get_csrf_token, get_current_utc, get_db
 from app.routes.admin import admin_bp
 from app.routes.auth import auth_bp
 from app.routes.member import member_bp
-from app.services import get_session_user, get_unread_notification_count
+from app.services import (
+    get_admin_unread_chat_count,
+    get_member_unread_chat_count,
+    get_session_user,
+    get_unread_notification_count,
+)
 
 
 def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
@@ -32,17 +37,23 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
         g.user = None
         g.csrf_token = None
         g.unread_notifications = 0
+        g.unread_chat_count = 0
 
         raw_token = request.cookies.get(app.config["AUTH_COOKIE_NAME"])
         if not raw_token:
             return
 
-        result = get_session_user(get_db(), raw_token, get_current_utc())
+        db = get_db()
+        result = get_session_user(db, raw_token, get_current_utc())
         if result is not None:
             user, csrf_token = result
             g.user = user
             g.csrf_token = csrf_token
-            g.unread_notifications = get_unread_notification_count(get_db(), user["id"])
+            g.unread_notifications = get_unread_notification_count(db, user["id"])
+            if user["role"] == "admin":
+                g.unread_chat_count = get_admin_unread_chat_count(db)
+            else:
+                g.unread_chat_count = get_member_unread_chat_count(db, user["id"])
 
     @app.teardown_appcontext
     def close_db_connection(_exc: BaseException | None) -> None:
@@ -75,6 +86,7 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
             },
             "current_user": getattr(g, "user", None),
             "unread_notifications": getattr(g, "unread_notifications", 0),
+            "unread_chat_count": getattr(g, "unread_chat_count", 0),
             "csrf_token": get_csrf_token,
         }
 

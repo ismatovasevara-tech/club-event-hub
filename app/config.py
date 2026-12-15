@@ -100,6 +100,14 @@ def load_config(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         "yes",
     }
     session_ttl_days = int(os.environ.get("SESSION_TTL_DAYS", "14"))
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+    smtp_username = os.environ.get("SMTP_USERNAME", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
+    smtp_from_name = os.environ.get("SMTP_FROM_NAME", "").strip() or (
+        merged["club_name"] or DEFAULT_CLUB_SETTINGS["club_name"]
+    )
+    app_base_url = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
 
     app_config: dict[str, Any] = {
         "CLUB_NAME": merged["club_name"] or DEFAULT_CLUB_SETTINGS["club_name"],
@@ -131,6 +139,13 @@ def load_config(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         "SESSION_COOKIE_SECURE": session_cookie_secure,
         "TRUST_PROXY": trust_proxy,
         "SESSION_TTL_DAYS": session_ttl_days,
+        "SMTP_HOST": smtp_host,
+        "SMTP_PORT": smtp_port,
+        "SMTP_USERNAME": smtp_username,
+        "SMTP_PASSWORD": smtp_password,
+        "SMTP_FROM_NAME": smtp_from_name,
+        "APP_BASE_URL": app_base_url,
+        "EMAIL_SENDER": None,
         "NOW_PROVIDER": None,
     }
 

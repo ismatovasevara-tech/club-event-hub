@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
@@ -46,20 +47,59 @@ class ServiceError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def validate_registration_input(username: str, password: str) -> tuple[str, list[str]]:
-    """Validate username and password requirements on the server."""
-    errors: list[str] = []
-    clean_username = (username or "").strip()
+EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 
-    if not clean_username:
-        errors.append("Username is required.")
-    elif len(clean_username) > 64:
-        errors.append("Username must be 64 characters or fewer.")
+
+def normalize_email(value: str | None) -> str:
+    """Normalize an email address by trimming whitespace and lowercasing."""
+    return (value or "").strip().lower()
+
+
+def is_valid_email(value: str | None) -> bool:
+    """Return True when value looks like a valid email address."""
+    clean = normalize_email(value)
+    return bool(clean and len(clean) <= 120 and EMAIL_RE.match(clean))
+
+
+def format_user_display_name(row: sqlite3.Row | dict[str, Any]) -> str:
+    """Return the user's full name if set, otherwise their email or username."""
+    first = (row["first_name"] or "").strip() if "first_name" in row.keys() else ""
+    last = (row["last_name"] or "").strip() if "last_name" in row.keys() else ""
+    full = f"{first} {last}".strip()
+    if full:
+        return full
+    email = (row["email"] or "").strip() if "email" in row.keys() else ""
+    return email or str(row["username"])
+
+
+def validate_registration_input(
+    username: str,
+    password: str,
+    *,
+    require_email: bool = False,
+) -> tuple[str, list[str]]:
+    """Validate email/username and password requirements on the server."""
+    errors: list[str] = []
+    clean_value = (username or "").strip()
+
+    if require_email:
+        clean_value = normalize_email(clean_value)
+        if not clean_value:
+            errors.append("Email address is required.")
+        elif len(clean_value) > 120:
+            errors.append("Email address must be 120 characters or fewer.")
+        elif not is_valid_email(clean_value):
+            errors.append("Please enter a valid email address.")
+    else:
+        if not clean_value:
+            errors.append("Username is required.")
+        elif len(clean_value) > 120:
+            errors.append("Username must be 120 characters or fewer.")
 
     if not password or len(password) < 6:
         errors.append("Password must be at least 6 characters long.")
 
-    return clean_username, errors
+    return clean_value, errors
 
 
 def register_user(
@@ -68,45 +108,91 @@ def register_user(
     password: str,
     now_utc: datetime,
     role: str = "member",
+    *,
+    email: str | None = None,
+    require_email: bool = False,
 ) -> dict[str, Any]:
     """Create a new user account with a salted Argon2id password hash."""
     if role not in ("member", "admin"):
         raise ServiceError("Invalid account role.")
 
-    clean_username, errors = validate_registration_input(username, password)
+    raw_identifier = email if (require_email and email is not None) else username
+    clean_identifier, errors = validate_registration_input(
+        raw_identifier,
+        password,
+        require_email=require_email,
+    )
+
+    clean_email: str | None
+    if require_email:
+        clean_email = clean_identifier
+        clean_username = clean_identifier
+    else:
+        clean_username = clean_identifier
+        if email is not None and email.strip():
+            candidate = normalize_email(email)
+            if not is_valid_email(candidate):
+                errors.append("Please enter a valid email address.")
+            clean_email = candidate
+        elif is_valid_email(clean_username):
+            clean_email = normalize_email(clean_username)
+            clean_username = clean_email
+        else:
+            clean_email = None
+
     if errors:
         raise ServiceError(errors)
 
     password_hash = hash_password(password)
     created_at = to_utc_iso(now_utc)
+    duplicate_msg = (
+        "An account with that email address already exists. Please log in instead."
+        if require_email
+        else "That username or email is already taken. Please choose another."
+    )
 
     with immediate_transaction(conn):
-        existing = conn.execute(
-            "SELECT id FROM Users WHERE username = ?",
-            (clean_username,),
-        ).fetchone()
+        if clean_email:
+            existing = conn.execute(
+                """
+                SELECT id FROM Users
+                WHERE username = ? COLLATE NOCASE
+                   OR email = ? COLLATE NOCASE
+                """,
+                (clean_username, clean_email),
+            ).fetchone()
+        else:
+            existing = conn.execute(
+                "SELECT id FROM Users WHERE username = ? COLLATE NOCASE",
+                (clean_username,),
+            ).fetchone()
+
         if existing is not None:
-            raise ServiceError("That username is already taken. Please choose another.")
+            raise ServiceError(duplicate_msg)
 
         try:
             cursor = conn.execute(
                 """
-                INSERT INTO Users (username, password_hash, role, created_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO Users (username, email, password_hash, role, created_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (clean_username, password_hash, role, created_at),
+                (clean_username, clean_email, password_hash, role, created_at),
             )
         except sqlite3.IntegrityError as exc:
-            raise ServiceError(
-                "That username is already taken. Please choose another."
-            ) from exc
+            raise ServiceError(duplicate_msg) from exc
 
         user_id = cursor.lastrowid
         row = conn.execute(
-            "SELECT id, username, role, created_at FROM Users WHERE id = ?",
+            "SELECT id, username, email, role, created_at FROM Users WHERE id = ?",
             (user_id,),
         ).fetchone()
-        return dict(row)
+        return {
+            "id": row["id"],
+            "username": row["username"],
+            "email": row["email"] or "",
+            "role": row["role"],
+            "created_at": row["created_at"],
+        }
 
 
 def authenticate_user(
@@ -114,14 +200,19 @@ def authenticate_user(
     username: str,
     password: str,
 ) -> dict[str, Any] | None:
-    """Look up a user by username and verify the submitted password hash."""
-    clean_username = (username or "").strip()
-    if not clean_username or not password:
+    """Look up a user by email or username and verify the submitted password hash."""
+    clean_identifier = (username or "").strip()
+    if not clean_identifier or not password:
         return None
 
     row = conn.execute(
-        "SELECT id, username, password_hash, role, created_at FROM Users WHERE username = ?",
-        (clean_username,),
+        """
+        SELECT id, username, email, password_hash, role, created_at
+        FROM Users
+        WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE
+        LIMIT 1
+        """,
+        (clean_identifier, clean_identifier),
     ).fetchone()
     if row is None:
         return None
@@ -140,6 +231,7 @@ def authenticate_user(
     return {
         "id": row["id"],
         "username": row["username"],
+        "email": row["email"] or "",
         "role": row["role"],
         "created_at": row["created_at"],
     }
@@ -185,7 +277,7 @@ def get_session_user(
 
     row = conn.execute(
         """
-        SELECT u.id, u.username, u.role, u.first_name, u.last_name, u.bio,
+        SELECT u.id, u.username, u.email, u.role, u.first_name, u.last_name, u.bio,
                u.avatar_filename, u.created_at, s.csrf_token, s.expires_at
         FROM Sessions s
         JOIN Users u ON u.id = s.user_id
@@ -204,10 +296,12 @@ def get_session_user(
     user = {
         "id": row["id"],
         "username": row["username"],
+        "email": row["email"] or "",
         "role": row["role"],
         "first_name": row["first_name"] or "",
         "last_name": row["last_name"] or "",
         "bio": row["bio"] or "",
+        "display_name": format_user_display_name(row),
         "avatar_filename": row["avatar_filename"],
         "avatar_url": f"/uploads/profiles/{row['avatar_filename']}" if row["avatar_filename"] else None,
         "created_at": row["created_at"],
@@ -223,8 +317,9 @@ def update_user_profile(
     bio: str,
     new_avatar_filename: str | None = None,
     remove_avatar: bool = False,
+    email: str | None = None,
 ) -> tuple[dict[str, Any], str | None]:
-    """Update a user's profile fields and optional avatar, returning (user, old_avatar_to_delete)."""
+    """Update a user's profile fields, optional email, and optional avatar."""
     clean_first = (first_name or "").strip()
     clean_last = (last_name or "").strip()
     clean_bio = (bio or "").strip()
@@ -236,17 +331,47 @@ def update_user_profile(
         errors.append("Last name must be 80 characters or fewer.")
     if len(clean_bio) > 500:
         errors.append("Bio must be 500 characters or fewer.")
+
+    update_email_requested = email is not None
+    clean_email: str | None = None
+    if update_email_requested:
+        raw_email = (email or "").strip()
+        if raw_email:
+            clean_email = normalize_email(raw_email)
+            if not is_valid_email(clean_email):
+                errors.append("Please enter a valid email address.")
+        else:
+            clean_email = None
+
     if errors:
         raise ServiceError(errors)
 
     old_avatar_to_delete: str | None = None
     with immediate_transaction(conn):
         existing = conn.execute(
-            "SELECT id, username, role, avatar_filename, created_at FROM Users WHERE id = ?",
+            "SELECT id, username, email, role, avatar_filename, created_at FROM Users WHERE id = ?",
             (user_id,),
         ).fetchone()
         if existing is None:
             raise ServiceError("User account not found.", status_code=404)
+
+        final_email = existing["email"]
+        if update_email_requested:
+            if clean_email:
+                conflict = conn.execute(
+                    """
+                    SELECT id FROM Users
+                    WHERE id != ? AND (email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE)
+                    """,
+                    (user_id, clean_email, clean_email),
+                ).fetchone()
+                if conflict is not None:
+                    raise ServiceError("That email address is already registered to another account.")
+                final_email = clean_email
+            elif existing["role"] == "admin":
+                final_email = None
+            else:
+                raise ServiceError("Email address is required for member accounts.")
 
         current_avatar = existing["avatar_filename"]
         final_avatar = current_avatar
@@ -261,15 +386,15 @@ def update_user_profile(
         conn.execute(
             """
             UPDATE Users
-            SET first_name = ?, last_name = ?, bio = ?, avatar_filename = ?
+            SET first_name = ?, last_name = ?, bio = ?, email = ?, avatar_filename = ?
             WHERE id = ?
             """,
-            (clean_first, clean_last, clean_bio, final_avatar, user_id),
+            (clean_first, clean_last, clean_bio, final_email, final_avatar, user_id),
         )
 
         row = conn.execute(
             """
-            SELECT id, username, role, first_name, last_name, bio, avatar_filename, created_at
+            SELECT id, username, email, role, first_name, last_name, bio, avatar_filename, created_at
             FROM Users WHERE id = ?
             """,
             (user_id,),
@@ -278,10 +403,12 @@ def update_user_profile(
     user = {
         "id": row["id"],
         "username": row["username"],
+        "email": row["email"] or "",
         "role": row["role"],
         "first_name": row["first_name"] or "",
         "last_name": row["last_name"] or "",
         "bio": row["bio"] or "",
+        "display_name": format_user_display_name(row),
         "avatar_filename": row["avatar_filename"],
         "avatar_url": f"/uploads/profiles/{row['avatar_filename']}" if row["avatar_filename"] else None,
         "created_at": row["created_at"],
@@ -626,7 +753,7 @@ def list_event_participants(conn: sqlite3.Connection, event_id: int, tz_name: st
     """List confirmed participants for an event (admin view)."""
     rows = conn.execute(
         """
-        SELECT u.id, u.username, u.role, r.created_at
+        SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.role, r.created_at
         FROM Registrations r
         JOIN Users u ON u.id = r.user_id
         WHERE r.event_id = ?
@@ -637,8 +764,76 @@ def list_event_participants(conn: sqlite3.Connection, event_id: int, tz_name: st
     result: list[dict[str, Any]] = []
     for row in rows:
         item = dict(row)
+        item["email"] = row["email"] or ""
+        item["display_name"] = format_user_display_name(row)
         item["registered_at_display"] = format_timestamp(row["created_at"], tz_name)
         result.append(item)
+    return result
+
+
+def get_all_member_emails(conn: sqlite3.Connection) -> list[str]:
+    """Return deduplicated valid email addresses of all registered club accounts."""
+    rows = conn.execute(
+        "SELECT email FROM Users WHERE email IS NOT NULL AND TRIM(email) != ''"
+    ).fetchall()
+    return sorted({normalize_email(r["email"]) for r in rows if is_valid_email(r["email"])})
+
+
+def get_admin_emails(conn: sqlite3.Connection) -> list[str]:
+    """Return deduplicated valid email addresses of all admin accounts."""
+    rows = conn.execute(
+        "SELECT email FROM Users WHERE role = 'admin' AND email IS NOT NULL AND TRIM(email) != ''"
+    ).fetchall()
+    return sorted({normalize_email(r["email"]) for r in rows if is_valid_email(r["email"])})
+
+
+def list_all_members_for_admin(
+    conn: sqlite3.Connection,
+    tz_name: str,
+) -> list[dict[str, Any]]:
+    """Return all registered accounts with profile details, signup counts, and chat stats."""
+    rows = conn.execute(
+        """
+        SELECT
+            u.id,
+            u.username,
+            u.email,
+            u.first_name,
+            u.last_name,
+            u.role,
+            u.created_at,
+            (SELECT COUNT(*) FROM Registrations r WHERE r.user_id = u.id) AS registered_events_count,
+            (SELECT COUNT(*) FROM SupportMessages m WHERE m.member_id = u.id) AS chat_messages_count,
+            (
+                SELECT COUNT(*) FROM SupportMessages m
+                WHERE m.member_id = u.id AND m.sender_role = 'member' AND m.is_read_by_admin = 0
+            ) AS unread_chat_count
+        FROM Users u
+        ORDER BY
+            CASE WHEN u.role = 'member' THEN 0 ELSE 1 END,
+            u.created_at DESC,
+            u.id DESC
+        """
+    ).fetchall()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        full_name = f"{(row['first_name'] or '').strip()} {(row['last_name'] or '').strip()}".strip()
+        result.append(
+            {
+                "id": row["id"],
+                "username": row["username"],
+                "email": row["email"] or "",
+                "full_name": full_name,
+                "display_name": format_user_display_name(row),
+                "role": row["role"],
+                "role_display": "Admin" if row["role"] == "admin" else "Member",
+                "created_at": row["created_at"],
+                "created_at_display": format_timestamp(row["created_at"], tz_name),
+                "registered_events_count": int(row["registered_events_count"]),
+                "chat_messages_count": int(row["chat_messages_count"]),
+                "unread_chat_count": int(row["unread_chat_count"]),
+            }
+        )
     return result
 
 
@@ -694,7 +889,7 @@ def create_event(
         )
         link_url = f"/events/{event_id}"
 
-        user_rows = conn.execute("SELECT id FROM Users").fetchall()
+        user_rows = conn.execute("SELECT id, email FROM Users").fetchall()
         conn.executemany(
             """
             INSERT INTO Notifications (user_id, event_id, kind, title, message, link_url, is_read, created_at)
@@ -705,9 +900,18 @@ def create_event(
                 for u in user_rows
             ],
         )
+        recipient_emails = sorted(
+            {normalize_email(u["email"]) for u in user_rows if is_valid_email(u["email"])}
+        )
 
     event = get_event_detail(conn, event_id, admin_user_id, tz_name, currency, now_utc)
     assert event is not None
+    event["email_payload"] = {
+        "recipients": recipient_emails,
+        "subject": notif_title,
+        "body": notif_message,
+        "link_path": link_url,
+    }
     return event
 
 
@@ -799,9 +1003,15 @@ def update_event(
         if int(existing["price_uzs"]) != int(cleaned["price_uzs"]):
             changes.append(f"Price: {old_price} -> {new_price}")
 
+        email_payload: dict[str, Any] | None = None
         if changes:
             participants = conn.execute(
-                "SELECT user_id FROM Registrations WHERE event_id = ?",
+                """
+                SELECT r.user_id, u.email
+                FROM Registrations r
+                JOIN Users u ON u.id = r.user_id
+                WHERE r.event_id = ?
+                """,
                 (event_id,),
             ).fetchall()
             if participants:
@@ -822,9 +1032,20 @@ def update_event(
                     ],
                 )
                 notified_count = len(participants)
+                recipient_emails = sorted(
+                    {normalize_email(p["email"]) for p in participants if is_valid_email(p["email"])}
+                )
+                if recipient_emails:
+                    email_payload = {
+                        "recipients": recipient_emails,
+                        "subject": notif_title,
+                        "body": notif_message,
+                        "link_path": link_url,
+                    }
 
     updated = get_event_detail(conn, event_id, admin_user_id, tz_name, currency, now_utc)
     assert updated is not None
+    updated["email_payload"] = email_payload
     return updated, notified_count, old_image_to_delete
 
 
@@ -866,8 +1087,14 @@ def cancel_event(
             (clean_reason or None, now_iso, now_iso, event_id),
         )
 
+        email_payload: dict[str, Any] | None = None
         participants = conn.execute(
-            "SELECT user_id FROM Registrations WHERE event_id = ?",
+            """
+            SELECT r.user_id, u.email
+            FROM Registrations r
+            JOIN Users u ON u.id = r.user_id
+            WHERE r.event_id = ?
+            """,
             (event_id,),
         ).fetchall()
         if participants:
@@ -893,9 +1120,20 @@ def cancel_event(
                 ],
             )
             notified_count = len(participants)
+            recipient_emails = sorted(
+                {normalize_email(p["email"]) for p in participants if is_valid_email(p["email"])}
+            )
+            if recipient_emails:
+                email_payload = {
+                    "recipients": recipient_emails,
+                    "subject": notif_title,
+                    "body": notif_message,
+                    "link_path": link_url,
+                }
 
     cancelled = get_event_detail(conn, event_id, admin_user_id, tz_name, currency, now_utc)
     assert cancelled is not None
+    cancelled["email_payload"] = email_payload
     return cancelled, notified_count
 
 
@@ -1065,6 +1303,7 @@ def list_user_notifications(
         "event_updated": "Event Update",
         "event_cancelled": "Cancellation",
         "announcement": "Announcement",
+        "support_message": "Direct Message",
     }
 
     result: list[dict[str, Any]] = []
@@ -1147,3 +1386,351 @@ def list_recent_announcements(
         item["created_at_display"] = format_timestamp(row["created_at"], tz_name)
         result.append(item)
     return result
+
+
+# ---------------------------------------------------------------------------
+# Member <-> Admin Event Questions & Per-User Chat Threads
+# ---------------------------------------------------------------------------
+
+
+def send_member_question(
+    conn: sqlite3.Connection,
+    member_id: int,
+    body: str,
+    event_id: int | None,
+    tz_name: str,
+    now_utc: datetime,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Save a member's question to admin and create per-user chat notification."""
+    clean_body = (body or "").strip()
+    if not clean_body:
+        raise ServiceError("Please write a message before sending.")
+    if len(clean_body) > 2000:
+        raise ServiceError("Message must be 2,000 characters or fewer.")
+
+    now_iso = to_utc_iso(now_utc)
+    event_title: str | None = None
+    verified_event_id: int | None = None
+
+    with immediate_transaction(conn):
+        member_row = conn.execute(
+            "SELECT id, username, email, first_name, last_name, role FROM Users WHERE id = ?",
+            (member_id,),
+        ).fetchone()
+        if member_row is None:
+            raise ServiceError("Account not found.", status_code=404)
+
+        if event_id is not None:
+            ev_row = conn.execute(
+                "SELECT id, title FROM Events WHERE id = ?",
+                (event_id,),
+            ).fetchone()
+            if ev_row is not None:
+                verified_event_id = int(ev_row["id"])
+                event_title = str(ev_row["title"])
+
+        cursor = conn.execute(
+            """
+            INSERT INTO SupportMessages (
+                member_id, sender_id, sender_role, event_id, body,
+                is_read_by_admin, is_read_by_member, created_at
+            )
+            VALUES (?, ?, 'member', ?, ?, 0, 1, ?)
+            """,
+            (member_id, member_id, verified_event_id, clean_body, now_iso),
+        )
+        msg_id = int(cursor.lastrowid)
+
+        sender_label = format_user_display_name(member_row)
+        if event_title:
+            notif_title = f"Question from {sender_label} about {event_title}"
+        else:
+            notif_title = f"New Message from {sender_label}"
+        link_url = f"/admin/messages/{member_id}"
+
+        admin_rows = conn.execute(
+            "SELECT id, email FROM Users WHERE role = 'admin'"
+        ).fetchall()
+        if admin_rows:
+            conn.executemany(
+                """
+                INSERT INTO Notifications (user_id, event_id, kind, title, message, link_url, is_read, created_at)
+                VALUES (?, ?, 'support_message', ?, ?, ?, 0, ?)
+                """,
+                [
+                    (a["id"], verified_event_id, notif_title, clean_body, link_url, now_iso)
+                    for a in admin_rows
+                ],
+            )
+        admin_emails = sorted(
+            {normalize_email(a["email"]) for a in admin_rows if is_valid_email(a["email"])}
+        )
+
+    email_payload: dict[str, Any] | None = None
+    if admin_emails:
+        email_payload = {
+            "recipients": admin_emails,
+            "subject": notif_title,
+            "body": f"{sender_label} sent a question:\n\n{clean_body}",
+            "link_path": link_url,
+        }
+
+    return (
+        {
+            "id": msg_id,
+            "member_id": member_id,
+            "event_id": verified_event_id,
+            "event_title": event_title,
+            "body": clean_body,
+            "created_at_display": format_timestamp(now_iso, tz_name),
+        },
+        email_payload,
+    )
+
+
+def send_admin_reply(
+    conn: sqlite3.Connection,
+    admin_id: int,
+    member_id: int,
+    body: str,
+    event_id: int | None,
+    tz_name: str,
+    now_utc: datetime,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Save an admin reply to a specific member's chat thread and notify that member."""
+    clean_body = (body or "").strip()
+    if not clean_body:
+        raise ServiceError("Please write a reply before sending.")
+    if len(clean_body) > 2000:
+        raise ServiceError("Reply must be 2,000 characters or fewer.")
+
+    now_iso = to_utc_iso(now_utc)
+    verified_event_id: int | None = None
+    event_title: str | None = None
+
+    with immediate_transaction(conn):
+        member_row = conn.execute(
+            "SELECT id, username, email, first_name, last_name FROM Users WHERE id = ?",
+            (member_id,),
+        ).fetchone()
+        if member_row is None:
+            raise ServiceError("Member account not found.", status_code=404)
+
+        if event_id is not None:
+            ev_row = conn.execute(
+                "SELECT id, title FROM Events WHERE id = ?",
+                (event_id,),
+            ).fetchone()
+            if ev_row is not None:
+                verified_event_id = int(ev_row["id"])
+                event_title = str(ev_row["title"])
+
+        # Mark incoming member messages in this thread as read by admin.
+        conn.execute(
+            """
+            UPDATE SupportMessages
+            SET is_read_by_admin = 1
+            WHERE member_id = ? AND sender_role = 'member' AND is_read_by_admin = 0
+            """,
+            (member_id,),
+        )
+
+        cursor = conn.execute(
+            """
+            INSERT INTO SupportMessages (
+                member_id, sender_id, sender_role, event_id, body,
+                is_read_by_admin, is_read_by_member, created_at
+            )
+            VALUES (?, ?, 'admin', ?, ?, 1, 0, ?)
+            """,
+            (member_id, admin_id, verified_event_id, clean_body, now_iso),
+        )
+        msg_id = int(cursor.lastrowid)
+
+        notif_title = (
+            f"Admin Reply about {event_title}" if event_title else "New Reply from Club Admin"
+        )
+        link_url = "/messages"
+        conn.execute(
+            """
+            INSERT INTO Notifications (user_id, event_id, kind, title, message, link_url, is_read, created_at)
+            VALUES (?, ?, 'support_message', ?, ?, ?, 0, ?)
+            """,
+            (member_id, verified_event_id, notif_title, clean_body, link_url, now_iso),
+        )
+        member_email = normalize_email(member_row["email"]) if is_valid_email(member_row["email"]) else ""
+
+    email_payload: dict[str, Any] | None = None
+    if member_email:
+        email_payload = {
+            "recipients": [member_email],
+            "subject": notif_title,
+            "body": f"Club Admin replied to your message:\n\n{clean_body}",
+            "link_path": link_url,
+        }
+
+    return (
+        {
+            "id": msg_id,
+            "member_id": member_id,
+            "event_id": verified_event_id,
+            "event_title": event_title,
+            "body": clean_body,
+            "created_at_display": format_timestamp(now_iso, tz_name),
+        },
+        email_payload,
+    )
+
+
+def list_member_chat_messages(
+    conn: sqlite3.Connection,
+    member_id: int,
+    tz_name: str,
+    *,
+    mark_read_for: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return chronological messages in a member's direct chat with admins."""
+    if mark_read_for == "admin":
+        with immediate_transaction(conn):
+            conn.execute(
+                """
+                UPDATE SupportMessages
+                SET is_read_by_admin = 1
+                WHERE member_id = ? AND sender_role = 'member' AND is_read_by_admin = 0
+                """,
+                (member_id,),
+            )
+    elif mark_read_for == "member":
+        with immediate_transaction(conn):
+            conn.execute(
+                """
+                UPDATE SupportMessages
+                SET is_read_by_member = 1
+                WHERE member_id = ? AND sender_role = 'admin' AND is_read_by_member = 0
+                """,
+                (member_id,),
+            )
+
+    rows = conn.execute(
+        """
+        SELECT
+            m.id,
+            m.member_id,
+            m.sender_id,
+            m.sender_role,
+            m.event_id,
+            m.body,
+            m.created_at,
+            u.username AS sender_username,
+            u.email AS sender_email,
+            u.first_name AS sender_first_name,
+            u.last_name AS sender_last_name,
+            e.title AS event_title
+        FROM SupportMessages m
+        JOIN Users u ON u.id = m.sender_id
+        LEFT JOIN Events e ON e.id = m.event_id
+        WHERE m.member_id = ?
+        ORDER BY m.created_at ASC, m.id ASC
+        """,
+        (member_id,),
+    ).fetchall()
+
+    messages: list[dict[str, Any]] = []
+    for row in rows:
+        full_name = f"{(row['sender_first_name'] or '').strip()} {(row['sender_last_name'] or '').strip()}".strip()
+        if row["sender_role"] == "admin":
+            sender_display = full_name or "Club Admin"
+        else:
+            sender_display = full_name or row["sender_email"] or row["sender_username"]
+        messages.append(
+            {
+                "id": row["id"],
+                "member_id": row["member_id"],
+                "sender_id": row["sender_id"],
+                "sender_role": row["sender_role"],
+                "sender_display": sender_display,
+                "event_id": row["event_id"],
+                "event_title": row["event_title"] or "",
+                "body": row["body"],
+                "created_at": row["created_at"],
+                "created_at_display": format_timestamp(row["created_at"], tz_name),
+            }
+        )
+    return messages
+
+
+def list_admin_chat_threads(
+    conn: sqlite3.Connection,
+    tz_name: str,
+) -> list[dict[str, Any]]:
+    """Return one chat conversation summary per user who has messaged the club."""
+    rows = conn.execute(
+        """
+        SELECT
+            u.id AS member_id,
+            u.username,
+            u.email,
+            u.first_name,
+            u.last_name,
+            u.role,
+            COUNT(m.id) AS message_count,
+            SUM(CASE WHEN m.sender_role = 'member' AND m.is_read_by_admin = 0 THEN 1 ELSE 0 END) AS unread_count,
+            MAX(m.id) AS last_message_id
+        FROM SupportMessages m
+        JOIN Users u ON u.id = m.member_id
+        GROUP BY u.id
+        ORDER BY
+            SUM(CASE WHEN m.sender_role = 'member' AND m.is_read_by_admin = 0 THEN 1 ELSE 0 END) DESC,
+            MAX(m.created_at) DESC,
+            MAX(m.id) DESC
+        """
+    ).fetchall()
+
+    threads: list[dict[str, Any]] = []
+    for row in rows:
+        last_msg = conn.execute(
+            """
+            SELECT m.body, m.sender_role, m.created_at, m.event_id, e.title AS event_title
+            FROM SupportMessages m
+            LEFT JOIN Events e ON e.id = m.event_id
+            WHERE m.id = ?
+            """,
+            (row["last_message_id"],),
+        ).fetchone()
+        preview_raw = (last_msg["body"] or "").strip() if last_msg else ""
+        preview = preview_raw if len(preview_raw) <= 85 else preview_raw[:82] + "..."
+        threads.append(
+            {
+                "member_id": row["member_id"],
+                "username": row["username"],
+                "email": row["email"] or "",
+                "display_name": format_user_display_name(row),
+                "message_count": int(row["message_count"]),
+                "unread_count": int(row["unread_count"] or 0),
+                "last_body": preview,
+                "last_sender_role": last_msg["sender_role"] if last_msg else "member",
+                "last_event_title": (last_msg["event_title"] or "") if last_msg else "",
+                "last_at_display": format_timestamp(last_msg["created_at"], tz_name) if last_msg else "",
+            }
+        )
+    return threads
+
+
+def get_admin_unread_chat_count(conn: sqlite3.Connection) -> int:
+    """Count unread incoming member messages across all chat threads."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM SupportMessages WHERE sender_role = 'member' AND is_read_by_admin = 0"
+    ).fetchone()
+    return int(row["cnt"])
+
+
+def get_member_unread_chat_count(conn: sqlite3.Connection, member_id: int) -> int:
+    """Count unread admin replies for a specific member."""
+    row = conn.execute(
+        """
+        SELECT COUNT(*) AS cnt FROM SupportMessages
+        WHERE member_id = ? AND sender_role = 'admin' AND is_read_by_member = 0
+        """,
+        (member_id,),
+    ).fetchone()
+    return int(row["cnt"])

@@ -54,7 +54,10 @@
               class="account-link account-link-admin {% if request.blueprint == 'admin' %}is-active{% endif %}"
               {% if request.blueprint == 'admin' %}aria-current="page"{% endif %}
             >
-              Admin Dashboard
+              <span>Admin Dashboard</span>
+              {% if unread_chat_count > 0 %}
+                <span class="unread-pill" aria-label="{{ unread_chat_count }} unread chats">{{ unread_chat_count }}</span>
+              {% endif %}
             </a>
             {% endif %}
           </nav>
@@ -131,6 +134,23 @@
           </span>
           {% if unread_notifications > 0 %}
             <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
+          {% else %}
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 8h10" />
+              <path d="M9 4l4 4-4 4" />
+            </svg>
+          {% endif %}
+        </a>
+        <a
+          href="{{ url_for('member.member_messages') if current_user.role != 'admin' else url_for('admin.messages_inbox') }}"
+          class="mobile-drawer-item {% if request.endpoint in ('member.member_messages', 'admin.messages_inbox', 'admin.message_thread') %}is-active{% endif %}"
+        >
+          <span>
+            <strong>{{ 'Member Chats' if current_user.role == 'admin' else 'Ask Admin / Messages' }}</strong>
+            <span class="mobile-drawer-sub">{{ 'Reply to member questions by user' if current_user.role == 'admin' else 'Ask event questions & read admin replies' }}</span>
+          </span>
+          {% if unread_chat_count > 0 %}
+            <span class="unread-pill" aria-label="{{ unread_chat_count }} unread messages">{{ unread_chat_count }}</span>
           {% else %}
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 8h10" />

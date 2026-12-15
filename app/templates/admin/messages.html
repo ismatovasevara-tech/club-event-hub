@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+
+{% block title %}Member Chats — Admin — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-brown band-tight">
+  <div class="container">
+    <div class="section-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="display-heading">Member Chats</h1>
+        <p class="section-subtitle">Separate direct chat conversations organized by member. Select any member on the left to read their questions and reply.</p>
+      </div>
+      <div class="catalogue-header-actions">
+        <a href="{{ url_for('admin.dashboard') }}#subscribers" class="btn btn-secondary btn-sm">Registered Members</a>
+        <a href="{{ url_for('admin.dashboard') }}" class="btn btn-lime btn-sm">&larr; Admin Dashboard</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band band-pink band-fill">
+  <div class="container">
+    <div class="chat-inbox-shell">
+      <aside class="chat-sidebar" aria-label="Member conversations">
+        <div class="chat-sidebar-header">
+          <h2 class="display-subheading" style="font-size: 1.35rem; margin: 0;">Conversations ({{ threads|length }})</h2>
+        </div>
+
+        {% if threads %}
+          <div class="chat-thread-list">
+            {% for thread in threads %}
+              <a
+                href="{{ url_for('admin.message_thread', member_id=thread.member_id) }}"
+                class="chat-thread-item {% if selected_member and selected_member.id == thread.member_id %}is-active{% endif %} {% if thread.unread_count > 0 %}has-unread{% endif %}"
+                {% if selected_member and selected_member.id == thread.member_id %}aria-current="page"{% endif %}
+              >
+                <div class="chat-thread-item-top">
+                  <span class="chat-avatar-circle" aria-hidden="true">{{ thread.display_name[:1]|upper }}</span>
+                  <div class="chat-thread-item-id">
+                    <strong>{{ thread.display_name }}</strong>
+                    {% if thread.email and thread.email != thread.display_name %}
+                      <span class="chat-thread-email">{{ thread.email }}</span>
+                    {% endif %}
+                  </div>
+                  {% if thread.unread_count > 0 %}
+                    <span class="unread-pill" aria-label="{{ thread.unread_count }} unread">{{ thread.unread_count }}</span>
+                  {% endif %}
+                </div>
+                {% if thread.last_event_title %}
+                  <div class="chat-topic-chip">Re: {{ thread.last_event_title }}</div>
+                {% endif %}
+                <p class="chat-thread-snippet">
+                  {% if thread.last_sender_role == 'admin' %}<strong>You:</strong> {% endif %}{{ thread.last_body }}
+                </p>
+                <div class="chat-thread-time">{{ thread.last_at_display }}</div>
+              </a>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="chat-sidebar-empty">
+            <p style="margin: 0 0 0.75rem; font-weight: 600;">No member chats yet.</p>
+            {% if members %}
+              <p style="margin: 0 0 0.6rem; font-size: 0.85rem; color: var(--hc-brown-soft);">Start a conversation with a registered member:</p>
+              <div class="chat-starter-list">
+                {% for person in members[:8] %}
+                  <a href="{{ url_for('admin.message_thread', member_id=person.id) }}" class="btn btn-secondary btn-sm btn-block">
+                    {{ person.display_name }}
+                  </a>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </div>
+        {% endif %}
+      </aside>
+
+      <section class="cream-panel chat-panel-card" aria-label="Selected conversation">
+        {% if selected_member %}
+          <div class="chat-pane-header">
+            <div class="chat-preview-user">
+              <span class="chat-avatar-circle is-lg" aria-hidden="true">{{ selected_member.display_name[:1]|upper }}</span>
+              <div style="min-width: 0;">
+                <h2 class="display-subheading" style="font-size: 1.55rem; margin: 0;">{{ selected_member.display_name }}</h2>
+                <p style="margin: 0.15rem 0 0; font-size: 0.86rem; color: var(--hc-brown-soft);">
+                  {{ selected_member.email or selected_member.username }}
+                  &middot; Joined {{ selected_member.created_at_display }}
+                  &middot; {{ selected_member.registered_events_count }} event{% if selected_member.registered_events_count != 1 %}s{% endif %}
+                </p>
+              </div>
+            </div>
+            <span class="badge badge-role">{{ selected_member.role_display }}</span>
+          </div>
+
+          <div class="chat-thread-body" aria-live="polite">
+            {% if messages %}
+              {% for msg in messages %}
+                <div class="chat-bubble {% if msg.sender_role == 'admin' %}is-outgoing{% else %}is-incoming{% endif %}">
+                  <div class="chat-bubble-meta">
+                    <strong>{{ 'You (Admin)' if msg.sender_role == 'admin' else msg.sender_display }}</strong>
+                    <span>{{ msg.created_at_display }}</span>
+                  </div>
+                  {% if msg.event_title %}
+                    <a href="{{ url_for('member.event_detail', event_id=msg.event_id) }}" class="chat-topic-chip">
+                      Event: {{ msg.event_title }}
+                    </a>
+                  {% endif %}
+                  <p class="chat-bubble-text">{{ msg.body }}</p>
+                </div>
+              {% endfor %}
+            {% else %}
+              <div class="chat-empty-state">
+                <strong>No messages with {{ selected_member.display_name }} yet.</strong>
+                <p>Send a message below to start a direct conversation with this member.</p>
+              </div>
+            {% endif %}
+          </div>
+
+          {% if reply_errors %}
+            <div class="alert alert-error" role="alert" style="margin-bottom: 1rem;">
+              <ul>
+                {% for err in reply_errors %}
+                  <li>{{ err }}</li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+
+          {% set last_event_id = None %}
+          {% for msg in messages|reverse %}
+            {% if msg.event_id and not last_event_id %}
+              {% set last_event_id = msg.event_id %}
+            {% endif %}
+          {% endfor %}
+
+          <form method="post" action="{{ url_for('admin.message_reply', member_id=selected_member.id) }}" class="chat-composer" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if last_event_id %}
+              <input type="hidden" name="event_id" value="{{ last_event_id }}">
+            {% endif %}
+
+            <div class="form-group">
+              <label class="form-label" for="admin-reply-body">Reply to {{ selected_member.display_name }} <span class="required-mark">*</span></label>
+              <textarea
+                id="admin-reply-body"
+                name="body"
+                class="form-textarea"
+                maxlength="2000"
+                placeholder="Write your reply..."
+                required
+                style="min-height: 96px;"
+              >{{ reply_body }}</textarea>
+              <span class="form-hint">
+                Delivered to {{ selected_member.display_name }}'s chat and Notifications{% if smtp_configured and selected_member.email %}, plus emailed to {{ selected_member.email }}{% endif %}.
+              </span>
+            </div>
+
+            <div class="form-actions" style="margin-top: 0;">
+              <button type="submit" class="btn btn-primary">Send Reply</button>
+            </div>
+          </form>
+        {% else %}
+          <div class="chat-empty-state" style="padding: 3rem 1.5rem;">
+            <h2 class="display-subheading" style="font-size: 1.7rem; margin-bottom: 0.45rem;">No Conversations Yet</h2>
+            <p>When members ask questions from an event page, each member appears as a separate conversation in the sidebar.</p>
+            <a href="{{ url_for('admin.dashboard') }}#subscribers" class="btn btn-primary btn-sm" style="margin-top: 0.75rem;">View Registered Members</a>
+          </div>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</section>
+{% endblock %}

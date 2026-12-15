@@ -33,6 +33,7 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         self.db_path = str(Path(self.tmpdir.name) / "club_test.db")
         self.current_time = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)  # 15:00 Asia/Tashkent
 
+        self.sent_emails: list[dict] = []
         self.app = create_app(
             {
                 "TESTING": True,
@@ -41,6 +42,10 @@ class ClubEventAcceptanceTests(unittest.TestCase):
                 "CLUB_CATEGORY": "Academic",
                 "CLUB_TIMEZONE": "Asia/Tashkent",
                 "CLUB_CURRENCY": "UZS",
+                "APP_BASE_URL": "https://horizon-club.example.com",
+                "EMAIL_SENDER": lambda recipients, subject, body: self.sent_emails.append(
+                    {"recipients": recipients, "subject": subject, "body": body}
+                ),
                 "NOW_PROVIDER": lambda: self.current_time,
             }
         )
@@ -55,19 +60,19 @@ class ClubEventAcceptanceTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmpdir.cleanup()
 
-    def _login(self, client, username: str, password: str):
+    def _login(self, client, email: str, password: str):
         page = client.get("/login")
         csrf = _extract_csrf(page.get_data(as_text=True))
         return client.post(
             "/login",
-            data={"username": username, "password": password, "csrf_token": csrf},
+            data={"email": email, "password": password, "csrf_token": csrf},
             follow_redirects=False,
         )
 
-    def _register(self, client, username: str, password: str, extra: dict | None = None):
+    def _register(self, client, email: str, password: str, extra: dict | None = None):
         page = client.get("/register")
         csrf = _extract_csrf(page.get_data(as_text=True))
-        payload = {"username": username, "password": password, "csrf_token": csrf}
+        payload = {"email": email, "password": password, "csrf_token": csrf}
         if extra:
             payload.update(extra)
         return client.post("/register", data=payload, follow_redirects=False)
@@ -90,47 +95,57 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         self.assertIn("Create Account", login_html)
         self.assertIn("Samarkand Chess Club", login_html)
 
-        # Unsuccessful login shows exact required message.
+        # Unsuccessful login shows clear English error message.
         bad_login = self._login(visitor, "clubadmin", "wrongpassword")
         self.assertEqual(bad_login.status_code, 401)
-        self.assertIn("Incorrect username or password.", bad_login.get_data(as_text=True))
+        self.assertIn("Incorrect email or password.", bad_login.get_data(as_text=True))
+
+        # Invalid email format is rejected on server.
+        bad_email = self._register(visitor, "not-an-email", "secret123")
+        self.assertEqual(bad_email.status_code, 400)
+        self.assertIn("valid email address", bad_email.get_data(as_text=True))
 
         # Password shorter than 6 characters is rejected on server.
-        short_pw = self._register(visitor, "alice", "12345")
+        short_pw = self._register(visitor, "alice@gmail.com", "12345")
         self.assertEqual(short_pw.status_code, 400)
         self.assertIn("Password must be at least 6 characters long.", short_pw.get_data(as_text=True))
 
-        # Valid registration succeeds and ignores any injected role field.
+        # Valid email registration succeeds and ignores any injected role field.
         alice_client = self.app.test_client()
-        ok_reg = self._register(alice_client, "alice", "secret123", extra={"role": "admin"})
+        ok_reg = self._register(alice_client, "alice@gmail.com", "secret123", extra={"role": "admin"})
         self.assertEqual(ok_reg.status_code, 302)
         self.assertIn("/events/upcoming", ok_reg.headers["Location"])
         cookie_header = ok_reg.headers.get("Set-Cookie", "")
         self.assertIn("HttpOnly", cookie_header)
         self.assertIn("SameSite=Lax", cookie_header)
 
-        # Duplicate username (including different case) is rejected.
+        # Duplicate email (including different case) is rejected.
         dup_client = self.app.test_client()
-        dup_reg = self._register(dup_client, "ALICE", "anotherpass")
+        dup_reg = self._register(dup_client, "ALICE@GMAIL.COM", "anotherpass")
         self.assertEqual(dup_reg.status_code, 400)
-        self.assertIn("already taken", dup_reg.get_data(as_text=True))
+        self.assertIn("already exists", dup_reg.get_data(as_text=True))
 
         # Verify password hash in Users table is salted Argon2id and role is 'member'.
         bob_client = self.app.test_client()
-        self._register(bob_client, "bob", "secret123")
+        self._register(bob_client, "bob@gmail.com", "secret123")
         conn = get_connection(self.db_path)
         try:
-            alice_row = conn.execute("SELECT username, password_hash, role FROM Users WHERE username = 'alice'").fetchone()
-            bob_row = conn.execute("SELECT username, password_hash, role FROM Users WHERE username = 'bob'").fetchone()
+            alice_row = conn.execute(
+                "SELECT username, email, password_hash, role FROM Users WHERE email = 'alice@gmail.com'"
+            ).fetchone()
+            bob_row = conn.execute(
+                "SELECT username, email, password_hash, role FROM Users WHERE email = 'bob@gmail.com'"
+            ).fetchone()
         finally:
             conn.close()
 
         self.assertEqual(alice_row["role"], "member")
+        self.assertEqual(alice_row["email"], "alice@gmail.com")
         self.assertTrue(alice_row["password_hash"].startswith("$argon2id$"))
         self.assertNotIn("secret123", alice_row["password_hash"])
         self.assertNotEqual(alice_row["password_hash"], bob_row["password_hash"])  # Unique per-user salt
 
-        # Member header does NOT show Admin Dashboard; My Profile shows username, role, and Log Out.
+        # Member header does NOT show Admin Dashboard; My Profile shows email, role, and Log Out.
         upcoming_html = alice_client.get("/events/upcoming").get_data(as_text=True)
         self.assertIn("Upcoming Events", upcoming_html)
         self.assertIn("Past Events", upcoming_html)
@@ -140,7 +155,7 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         self.assertNotIn("Admin Dashboard", upcoming_html)
 
         profile_html = alice_client.get("/profile").get_data(as_text=True)
-        self.assertIn("alice", profile_html)
+        self.assertIn("alice@gmail.com", profile_html)
         self.assertIn("Member", profile_html)
         self.assertIn("Log Out", profile_html)
 
@@ -183,8 +198,8 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         bob_client = self.app.test_client()
         admin_client = self.app.test_client()
 
-        self._register(alice_client, "alice", "pass1234")
-        self._register(bob_client, "bob", "pass1234")
+        self._register(alice_client, "alice@gmail.com", "pass1234")
+        self._register(bob_client, "bob@gmail.com", "pass1234")
         self.assertEqual(self._login(admin_client, "clubadmin", "adminpass123").status_code, 302)
 
         # Admin publishes a one-place free event.
@@ -218,8 +233,8 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         # Look up alice and bob IDs to run a true multi-threaded concurrent transaction race.
         conn = get_connection(self.db_path)
         try:
-            alice_id = conn.execute("SELECT id FROM Users WHERE username = 'alice'").fetchone()["id"]
-            bob_id = conn.execute("SELECT id FROM Users WHERE username = 'bob'").fetchone()["id"]
+            alice_id = conn.execute("SELECT id FROM Users WHERE email = 'alice@gmail.com'").fetchone()["id"]
+            bob_id = conn.execute("SELECT id FROM Users WHERE email = 'bob@gmail.com'").fetchone()["id"]
         finally:
             conn.close()
 
@@ -284,8 +299,8 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         bob_client = self.app.test_client()
         admin_client = self.app.test_client()
 
-        self._register(alice_client, "alice", "pass1234")
-        self._register(bob_client, "bob", "pass1234")
+        self._register(alice_client, "alice@gmail.com", "pass1234")
+        self._register(bob_client, "bob@gmail.com", "pass1234")
         self._login(admin_client, "clubadmin", "adminpass123")
 
         # Create event priced at 45000 UZS, capacity 2.
@@ -435,7 +450,7 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         admin_client = self.app.test_client()
         member_client = self.app.test_client()
         self._login(admin_client, "clubadmin", "adminpass123")
-        self._register(member_client, "sam", "pass1234")
+        self._register(member_client, "sam@gmail.com", "pass1234")
 
         # Current time is 2026-12-20 15:00 Asia/Tashkent (10:00 UTC).
         # Publish two events in Asia/Tashkent: 18:00 (13:00 UTC) and 20:00 (15:00 UTC).
@@ -560,7 +575,7 @@ class ClubEventAcceptanceTests(unittest.TestCase):
 
         member1 = app1.test_client()
         reg_csrf = _extract_csrf(member1.get("/register").get_data(as_text=True))
-        member1.post("/register", data={"username": "layla", "password": "mypassword", "csrf_token": reg_csrf})
+        member1.post("/register", data={"email": "layla@gmail.com", "password": "mypassword", "csrf_token": reg_csrf})
         signup_csrf = _extract_csrf(member1.get("/events/1").get_data(as_text=True))
         member1.post("/events/1/signup", data={"csrf_token": signup_csrf})
 
@@ -576,7 +591,7 @@ class ClubEventAcceptanceTests(unittest.TestCase):
         app2 = create_app({"TESTING": True, "DATABASE_PATH": fresh_db, "CLUB_NAME": "Tashkent Art Guild"})
         member2 = app2.test_client()
         l2_csrf = _extract_csrf(member2.get("/login").get_data(as_text=True))
-        l2_resp = member2.post("/login", data={"username": "layla", "password": "mypassword", "csrf_token": l2_csrf})
+        l2_resp = member2.post("/login", data={"email": "layla@gmail.com", "password": "mypassword", "csrf_token": l2_csrf})
         self.assertEqual(l2_resp.status_code, 302)
 
         my_events_html = member2.get("/my-events").get_data(as_text=True)
@@ -635,8 +650,8 @@ admin.post("/login", data={"username": "procadmin", "password": "adminpass123", 
 
 m1 = app.test_client()
 m2 = app.test_client()
-m1.post("/register", data={"username": "member_one", "password": "password123", "csrf_token": csrf(m1.get("/register").get_data(as_text=True))})
-m2.post("/register", data={"username": "member_two", "password": "password123", "csrf_token": csrf(m2.get("/register").get_data(as_text=True))})
+m1.post("/register", data={"email": "member_one@gmail.com", "password": "password123", "csrf_token": csrf(m1.get("/register").get_data(as_text=True))})
+m2.post("/register", data={"email": "member_two@gmail.com", "password": "password123", "csrf_token": csrf(m2.get("/register").get_data(as_text=True))})
 
 admin.post("/admin/events/new", data={
     "csrf_token": csrf(admin.get("/admin/events/new").get_data(as_text=True)),
@@ -722,7 +737,7 @@ print("RESTART_VERIFIED_OK")
         admin_client = self.app.test_client()
         member_client = self.app.test_client()
         self._login(admin_client, "clubadmin", "adminpass123")
-        self._register(member_client, "diana", "pass1234")
+        self._register(member_client, "diana@gmail.com", "pass1234")
 
         # Minimal valid 1x1 PNG bytes
         png_bytes = (
@@ -849,6 +864,175 @@ print("RESTART_VERIFIED_OK")
             check=True,
         )
         self.assertIn("already exists", second.stdout)
+
+    # ------------------------------------------------------------------
+    # 9. Gmail/SMTP alerts, Admin Subscriber List, and Per-User Event Chats
+    # ------------------------------------------------------------------
+    def test_email_notifications_subscribers_and_per_user_admin_chats(self) -> None:
+        alice_client = self.app.test_client()
+        bob_client = self.app.test_client()
+        admin_client = self.app.test_client()
+
+        self._register(alice_client, "alice@gmail.com", "pass1234")
+        self._register(bob_client, "bob@gmail.com", "pass1234")
+        self.assertEqual(self._login(admin_client, "clubadmin", "adminpass123").status_code, 302)
+
+        # 1. Admin Dashboard lists all registered members & subscribers with emails.
+        dash_html = admin_client.get("/admin").get_data(as_text=True)
+        self.assertIn("Registered Members &amp; Subscribers", dash_html)
+        self.assertIn("alice@gmail.com", dash_html)
+        self.assertIn("bob@gmail.com", dash_html)
+
+        # 2. Publishing a new event dispatches email alerts to all registered member emails.
+        self.sent_emails.clear()
+        ev_csrf = _extract_csrf(admin_client.get("/admin/events/new").get_data(as_text=True))
+        admin_client.post(
+            "/admin/events/new",
+            data={
+                "csrf_token": ev_csrf,
+                "title": "Spring Pottery Meetup",
+                "date": "2026-12-26",
+                "start_time": "17:00",
+                "location": "Clay Studio",
+                "price_uzs": "35000",
+                "capacity": "10",
+                "description": "Hands-on clay workshop.",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(len(self.sent_emails), 1)
+        self.assertEqual(
+            set(self.sent_emails[0]["recipients"]),
+            {"alice@gmail.com", "bob@gmail.com"},
+        )
+        self.assertIn("Spring Pottery Meetup", self.sent_emails[0]["subject"])
+        self.assertIn("https://horizon-club.example.com/events/1", self.sent_emails[0]["body"])
+
+        # 3. Only Alice signs up; editing the event emails ONLY Alice (not Bob).
+        alice_ev_html = alice_client.get("/events/1").get_data(as_text=True)
+        self.assertIn("Ask Admin a Question", alice_ev_html)
+        alice_csrf = _extract_csrf(alice_ev_html)
+        alice_client.post("/events/1/signup", data={"csrf_token": alice_csrf})
+
+        self.sent_emails.clear()
+        edit_csrf = _extract_csrf(admin_client.get("/admin/events/1/edit").get_data(as_text=True))
+        admin_client.post(
+            "/admin/events/1/edit",
+            data={
+                "csrf_token": edit_csrf,
+                "title": "Spring Pottery Meetup",
+                "date": "2026-12-26",
+                "start_time": "18:30",
+                "location": "Clay Studio",
+                "price_uzs": "35000",
+                "capacity": "10",
+                "description": "Hands-on clay workshop.",
+            },
+        )
+        self.assertEqual(len(self.sent_emails), 1)
+        self.assertEqual(self.sent_emails[0]["recipients"], ["alice@gmail.com"])
+        self.assertIn("17:00 -> 18:30", self.sent_emails[0]["body"])
+
+        # 4. Announcement emails all registered members.
+        self.sent_emails.clear()
+        dash_csrf = _extract_csrf(admin_client.get("/admin").get_data(as_text=True))
+        admin_client.post(
+            "/admin/announcements",
+            data={
+                "csrf_token": dash_csrf,
+                "title": "New Materials Arrived",
+                "message": "Fresh clay and glazes are ready for Saturday!",
+            },
+        )
+        self.assertEqual(len(self.sent_emails), 1)
+        self.assertEqual(
+            set(self.sent_emails[0]["recipients"]),
+            {"alice@gmail.com", "bob@gmail.com"},
+        )
+        self.assertIn("New Materials Arrived", self.sent_emails[0]["subject"])
+
+        # 5. Alice and Bob both ask event questions -> Admin sees two separate per-user chats.
+        alice_msg_page = alice_client.get("/messages?event_id=1").get_data(as_text=True)
+        self.assertIn("Spring Pottery Meetup", alice_msg_page)
+        alice_msg_csrf = _extract_csrf(alice_msg_page)
+        alice_send = alice_client.post(
+            "/messages",
+            data={
+                "csrf_token": alice_msg_csrf,
+                "event_id": "1",
+                "body": "Do I need to bring my own apron?",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(alice_send.status_code, 200)
+        self.assertIn("Do I need to bring my own apron?", alice_send.get_data(as_text=True))
+
+        bob_msg_csrf = _extract_csrf(bob_client.get("/messages?event_id=1").get_data(as_text=True))
+        bob_client.post(
+            "/messages",
+            data={
+                "csrf_token": bob_msg_csrf,
+                "event_id": "1",
+                "body": "Is parking available near Clay Studio?",
+            },
+            follow_redirects=True,
+        )
+
+        # Look up user IDs
+        conn = get_connection(self.db_path)
+        try:
+            alice_id = conn.execute("SELECT id FROM Users WHERE email = 'alice@gmail.com'").fetchone()["id"]
+            bob_id = conn.execute("SELECT id FROM Users WHERE email = 'bob@gmail.com'").fetchone()["id"]
+        finally:
+            conn.close()
+
+        # Members are blocked from admin chat routes (403).
+        self.assertEqual(alice_client.get("/admin/messages").status_code, 403)
+        self.assertEqual(alice_client.get(f"/admin/messages/{bob_id}").status_code, 403)
+
+        # Admin opens Alice's thread: sees Alice's question (not Bob's message body inside Alice's thread)
+        alice_thread_html = admin_client.get(f"/admin/messages/{alice_id}").get_data(as_text=True)
+        self.assertIn("alice@gmail.com", alice_thread_html)
+        self.assertIn("bob@gmail.com", alice_thread_html)  # Both appear as separate sidebar threads
+        self.assertIn("Do I need to bring my own apron?", alice_thread_html)
+
+        # Admin replies ONLY to Alice -> Alice receives reply in chat, notifications, and email; Bob does NOT.
+        self.sent_emails.clear()
+        reply_csrf = _extract_csrf(alice_thread_html)
+        reply_resp = admin_client.post(
+            f"/admin/messages/{alice_id}/reply",
+            data={
+                "csrf_token": reply_csrf,
+                "event_id": "1",
+                "body": "Aprons are provided at the studio!",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(reply_resp.status_code, 200)
+        self.assertIn("Aprons are provided at the studio!", reply_resp.get_data(as_text=True))
+
+        self.assertEqual(len(self.sent_emails), 1)
+        self.assertEqual(self.sent_emails[0]["recipients"], ["alice@gmail.com"])
+        self.assertIn("Aprons are provided at the studio!", self.sent_emails[0]["body"])
+
+        alice_chat_after = alice_client.get("/messages").get_data(as_text=True)
+        self.assertIn("Aprons are provided at the studio!", alice_chat_after)
+        self.assertNotIn("Is parking available near Clay Studio?", alice_chat_after)
+
+        bob_chat_after = bob_client.get("/messages").get_data(as_text=True)
+        self.assertIn("Is parking available near Clay Studio?", bob_chat_after)
+        self.assertNotIn("Aprons are provided at the studio!", bob_chat_after)
+
+        # 6. Cancelling the event also emails ONLY Alice.
+        self.sent_emails.clear()
+        cancel_csrf = _extract_csrf(admin_client.get("/admin/events/1/cancel").get_data(as_text=True))
+        admin_client.post(
+            "/admin/events/1/cancel",
+            data={"csrf_token": cancel_csrf, "reason": "Kiln maintenance"},
+        )
+        self.assertEqual(len(self.sent_emails), 1)
+        self.assertEqual(self.sent_emails[0]["recipients"], ["alice@gmail.com"])
+        self.assertIn("Kiln maintenance", self.sent_emails[0]["body"])
 
 
 if __name__ == "__main__":

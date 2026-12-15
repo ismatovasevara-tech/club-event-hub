@@ -19,7 +19,8 @@
           <ul style="margin: 0; padding-left: 1.15rem; font-size: 0.93rem; display: grid; gap: 0.35rem;">
             <li>Reserve spots for upcoming events in one click</li>
             <li>Track your upcoming, past, and cancelled events</li>
-            <li>Receive instant in-app updates and club announcements</li>
+            <li>Receive instant in-app and email updates for new events &amp; changes</li>
+            <li>Message the club admin directly with questions about any event</li>
           </ul>
         </div>
       </div>
@@ -40,19 +41,20 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
           <div class="form-group">
-            <label class="form-label" for="username">Username <span class="required-mark">*</span></label>
+            <label class="form-label" for="email">Email Address <span class="required-mark">*</span></label>
             <input
               class="form-input"
-              type="text"
-              id="username"
-              name="username"
-              value="{{ username }}"
-              maxlength="64"
-              autocomplete="username"
+              type="email"
+              id="email"
+              name="email"
+              value="{{ email }}"
+              maxlength="120"
+              placeholder="you@gmail.com"
+              autocomplete="email"
               required
               autofocus
             >
-            <span class="form-hint">Must be unique across the club.</span>
+            <span class="form-hint">Used to sign in and receive email alerts about new events and updates.</span>
           </div>
 
           <div class="form-group">

@@ -13,6 +13,14 @@
         </p>
       </div>
       <div class="catalogue-header-actions">
+        {% if current_user.role != 'admin' %}
+          <a href="{{ url_for('member.member_messages') }}" class="btn btn-lime btn-sm">
+            <span>Ask Admin</span>
+            {% if unread_chat_count > 0 %}
+              <span class="unread-pill" style="margin-left: 0.35rem;" aria-label="{{ unread_chat_count }} unread replies">{{ unread_chat_count }}</span>
+            {% endif %}
+          </a>
+        {% endif %}
         <a href="{{ url_for('member.upcoming_events') }}" class="btn btn-secondary btn-sm">Browse Upcoming Events</a>
         <form method="post" action="{{ url_for('auth.logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -185,8 +193,8 @@
         <div class="cream-panel" style="padding: 1.4rem 1.5rem; border: 2px solid var(--hc-brown);">
           <dl class="event-meta">
             <div class="event-meta-row">
-              <dt class="event-meta-label">Username</dt>
-              <dd class="event-meta-value">{{ current_user.username }}</dd>
+              <dt class="event-meta-label">Email / Login</dt>
+              <dd class="event-meta-value">{{ current_user.email or current_user.username }}</dd>
             </div>
             <div class="event-meta-row">
               <dt class="event-meta-label">Role</dt>
@@ -226,6 +234,20 @@
 
         <form method="post" action="{{ url_for('auth.profile') }}" enctype="multipart/form-data" class="form-grid" novalidate>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="form-group">
+            <label class="form-label" for="email">Email Address{% if current_user.role != 'admin' %} <span class="required-mark">*</span>{% endif %}</label>
+            <input
+              class="form-input"
+              type="email"
+              id="email"
+              name="email"
+              maxlength="120"
+              value="{{ form_values.email }}"
+              placeholder="you@gmail.com"
+            >
+            <span class="form-hint">New event alerts, schedule updates, and admin replies are sent to this email.</span>
+          </div>
 
           <div class="form-row-2">
             <div class="form-group">
@@ -313,6 +335,11 @@
     <div class="section-header" style="margin-bottom: 1.25rem;">
       <h2 class="display-subheading">Your Club Activity</h2>
       <div class="form-actions" style="margin-top: 0;">
+        {% if current_user.role != 'admin' %}
+          <a href="{{ url_for('member.member_messages') }}" class="btn btn-secondary btn-sm">
+            Messages with Admin{% if unread_chat_count > 0 %} ({{ unread_chat_count }}){% endif %}
+          </a>
+        {% endif %}
         <a href="{{ url_for('member.notifications') }}" class="btn btn-primary btn-sm">View Notifications</a>
       </div>
     </div>

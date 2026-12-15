@@ -64,21 +64,26 @@ def login():
         return redirect(url_for("member.upcoming_events"))
 
     next_url = request.args.get("next") or request.form.get("next") or ""
-    username_value = ""
+    email_value = ""
     error_message: str | None = None
 
     if request.method == "POST":
         require_valid_csrf()
-        username_value = (request.form.get("username") or "").strip()
+        email_value = (
+            request.form.get("email")
+            or request.form.get("username")
+            or ""
+        ).strip()
         password = request.form.get("password") or ""
 
-        user = authenticate_user(get_db(), username_value, password)
+        user = authenticate_user(get_db(), email_value, password)
         if user is None:
-            error_message = "Incorrect username or password."
+            error_message = "Incorrect email or password."
             return (
                 render_template(
                     "auth/login.html",
-                    username=username_value,
+                    email=email_value,
+                    username=email_value,
                     error_message=error_message,
                     next_url=next_url,
                 ),
@@ -102,7 +107,8 @@ def login():
 
     return render_template(
         "auth/login.html",
-        username=username_value,
+        email=email_value,
+        username=email_value,
         error_message=error_message,
         next_url=next_url,
     )
@@ -113,29 +119,36 @@ def register():
     if g.user is not None:
         return redirect(url_for("member.upcoming_events"))
 
-    username_value = ""
+    email_value = ""
     errors: list[str] = []
 
     if request.method == "POST":
         require_valid_csrf()
-        username_value = (request.form.get("username") or "").strip()
+        email_value = (
+            request.form.get("email")
+            or request.form.get("username")
+            or ""
+        ).strip()
         password = request.form.get("password") or ""
 
         try:
-            # Public registration always assigns the Member role.
+            # Public registration requires a valid email and always assigns the Member role.
             user = register_user(
                 get_db(),
-                username=username_value,
+                username=email_value,
+                email=email_value,
                 password=password,
                 now_utc=get_current_utc(),
                 role="member",
+                require_email=True,
             )
         except ServiceError as exc:
             errors = exc.errors
             return (
                 render_template(
                     "auth/register.html",
-                    username=username_value,
+                    email=email_value,
+                    username=email_value,
                     errors=errors,
                 ),
                 400,
@@ -154,7 +167,8 @@ def register():
 
     return render_template(
         "auth/register.html",
-        username=username_value,
+        email=email_value,
+        username=email_value,
         errors=errors,
     )
 
@@ -180,6 +194,7 @@ def profile():
     db = get_db()
 
     form_values = {
+        "email": g.user.get("email", ""),
         "first_name": g.user.get("first_name", ""),
         "last_name": g.user.get("last_name", ""),
         "bio": g.user.get("bio", ""),
@@ -188,7 +203,9 @@ def profile():
 
     if request.method == "POST":
         require_valid_csrf()
+        submitted_email = request.form.get("email")
         form_values = {
+            "email": submitted_email if submitted_email is not None else g.user.get("email", ""),
             "first_name": request.form.get("first_name", ""),
             "last_name": request.form.get("last_name", ""),
             "bio": request.form.get("bio", ""),
@@ -214,6 +231,7 @@ def profile():
                     bio=form_values["bio"],
                     new_avatar_filename=saved_avatar,
                     remove_avatar=remove_avatar,
+                    email=submitted_email,
                 )
                 g.user = updated_user
                 if old_avatar:

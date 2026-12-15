@@ -166,9 +166,20 @@
                           <button type="submit" class="btn btn-outline-danger btn-sm btn-block">Withdraw</button>
                         </form>
                       </div>
-                      <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                        View Event
-                      </a>
+                      {% if current_user.role != 'admin' %}
+                        <div class="card-action-pair">
+                          <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                            View Event
+                          </a>
+                          <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                            Ask Admin
+                          </a>
+                        </div>
+                      {% else %}
+                        <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                          View Event
+                        </a>
+                      {% endif %}
                     {% elif event.is_full %}
                       <div class="next-session-callout" role="region" aria-label="Next available session suggestion">
                         <div class="next-session-eyebrow">
@@ -200,18 +211,40 @@
                           </div>
                         {% endif %}
                       </div>
-                      <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                        View Event
-                      </a>
+                      {% if current_user.role != 'admin' %}
+                        <div class="card-action-pair">
+                          <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                            View Event
+                          </a>
+                          <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                            Ask Admin
+                          </a>
+                        </div>
+                      {% else %}
+                        <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                          View Event
+                        </a>
+                      {% endif %}
                     {% else %}
                       <form method="post" action="{{ url_for('member.event_signup', event_id=event.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="return_to" value="{{ active_nav }}">
                         <button type="submit" class="btn btn-pink-pop btn-block">Sign Up</button>
                       </form>
-                      <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
-                        View Event
-                      </a>
+                      {% if current_user.role != 'admin' %}
+                        <div class="card-action-pair">
+                          <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                            View Event
+                          </a>
+                          <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                            Ask Admin
+                          </a>
+                        </div>
+                      {% else %}
+                        <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                          View Event
+                        </a>
+                      {% endif %}
                     {% endif %}
                   {% else %}
                     <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-primary btn-block">

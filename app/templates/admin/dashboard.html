@@ -8,9 +8,35 @@
     <div class="section-header" style="margin-bottom: 0;">
       <div>
         <h1 class="display-heading">Admin Dashboard</h1>
-        <p class="section-subtitle">Create, edit, and cancel {{ club.name }} events and send announcements to all members.</p>
+        <p class="section-subtitle">Manage {{ club.name }} events, registered members, direct member chats, and email announcements.</p>
+        <div class="smtp-status-row">
+          {% if smtp_configured %}
+            <span class="smtp-status-badge is-active">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 8.5l3.2 3.2L13 4.8" />
+              </svg>
+              <span>Email Alerts Active (Gmail SMTP)</span>
+            </span>
+          {% else %}
+            <span class="smtp-status-badge is-inactive">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+                <path d="M2.5 4.5l5.5 4 5.5-4" />
+              </svg>
+              <span>In-App Alerts Active &middot; Add SMTP_USERNAME &amp; SMTP_PASSWORD for Gmail Delivery</span>
+            </span>
+          {% endif %}
+        </div>
       </div>
-      <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime">Create Event</a>
+      <div class="catalogue-header-actions">
+        <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-pink-pop">
+          <span>Member Chats</span>
+          {% if unread_chat_count > 0 %}
+            <span class="unread-pill" style="margin-left: 0.4rem;" aria-label="{{ unread_chat_count }} unread">{{ unread_chat_count }}</span>
+          {% endif %}
+        </a>
+        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime">Create Event</a>
+      </div>
     </div>
   </div>
 </section>
@@ -23,16 +49,16 @@
         <div class="stat-value">{{ upcoming_count }}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Past Events</div>
-        <div class="stat-value">{{ past_count }}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Cancelled Events</div>
-        <div class="stat-value">{{ cancelled_count }}</div>
-      </div>
-      <div class="stat-card">
         <div class="stat-label">Registered Accounts</div>
         <div class="stat-value">{{ member_count }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Member Chats</div>
+        <div class="stat-value">{{ chat_threads|length }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Past &amp; Cancelled</div>
+        <div class="stat-value">{{ past_count + cancelled_count }}</div>
       </div>
     </div>
   </div>
@@ -133,13 +159,136 @@
   </div>
 </section>
 
-<section class="band band-pink" id="announcements">
+<section class="band band-pink" id="subscribers">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h2 class="display-subheading">Registered Members &amp; Subscribers ({{ member_count }})</h2>
+        <p class="section-subtitle">Everyone who has created an account on {{ club.name }}, including their email address, signup activity, and direct chat link.</p>
+      </div>
+      <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-primary btn-sm">Open Chat Inbox</a>
+    </div>
+
+    {% if members %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Member / Email</th>
+              <th>Name</th>
+              <th>Role</th>
+              <th>Joined ({{ club.timezone }})</th>
+              <th>Events Signed Up</th>
+              <th>Direct Chat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for person in members %}
+              <tr>
+                <td>
+                  <strong>{{ person.email or person.username }}</strong>
+                  {% if person.email and person.username != person.email %}
+                    <div style="font-size: 0.8rem; color: var(--hc-brown-soft);">@{{ person.username }}</div>
+                  {% endif %}
+                </td>
+                <td>{{ person.full_name or '—' }}</td>
+                <td>
+                  <span class="badge {% if person.role == 'admin' %}badge-upcoming{% else %}badge-role{% endif %}">
+                    {{ person.role_display }}
+                  </span>
+                </td>
+                <td style="white-space: nowrap;">{{ person.created_at_display }}</td>
+                <td style="font-weight: 700;">{{ person.registered_events_count }}</td>
+                <td>
+                  {% if person.role != 'admin' %}
+                    <a href="{{ url_for('admin.message_thread', member_id=person.id) }}" class="btn {% if person.unread_chat_count > 0 %}btn-pink-pop{% else %}btn-secondary{% endif %} btn-sm">
+                      <span>{{ 'Reply' if person.unread_chat_count > 0 else 'Open Chat' }}</span>
+                      {% if person.unread_chat_count > 0 %}
+                        <span class="unread-pill" style="margin-left: 0.35rem;">{{ person.unread_chat_count }}</span>
+                      {% endif %}
+                    </a>
+                  {% else %}
+                    <span style="font-size: 0.84rem; color: var(--hc-brown-soft);">Admin account</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h3>No Members Registered Yet</h3>
+        <p>When visitors create an account, their email and registration details will appear here.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="band band-lime" id="member-chats">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h2 class="display-subheading">Member Questions &amp; Chats ({{ chat_threads|length }})</h2>
+        <p class="section-subtitle">Each member's event questions are organized in their own separate chat conversation.</p>
+      </div>
+      <a href="{{ url_for('admin.messages_inbox') }}" class="btn btn-primary">
+        <span>Open Full Inbox</span>
+        {% if unread_chat_count > 0 %}
+          <span class="unread-pill" style="margin-left: 0.4rem;">{{ unread_chat_count }}</span>
+        {% endif %}
+      </a>
+    </div>
+
+    {% if chat_threads %}
+      <div class="admin-chat-preview-grid">
+        {% for thread in chat_threads[:6] %}
+          <a href="{{ url_for('admin.message_thread', member_id=thread.member_id) }}" class="chat-preview-card {% if thread.unread_count > 0 %}has-unread{% endif %}">
+            <div class="chat-preview-top">
+              <div class="chat-preview-user">
+                <span class="chat-avatar-circle" aria-hidden="true">{{ thread.display_name[:1]|upper }}</span>
+                <div style="min-width: 0;">
+                  <strong class="chat-preview-name">{{ thread.display_name }}</strong>
+                  {% if thread.email and thread.email != thread.display_name %}
+                    <div class="chat-preview-email">{{ thread.email }}</div>
+                  {% endif %}
+                </div>
+              </div>
+              {% if thread.unread_count > 0 %}
+                <span class="unread-pill" aria-label="{{ thread.unread_count }} unread">{{ thread.unread_count }} new</span>
+              {% else %}
+                <span class="badge badge-past">{{ thread.message_count }} msg{% if thread.message_count != 1 %}s{% endif %}</span>
+              {% endif %}
+            </div>
+            {% if thread.last_event_title %}
+              <div class="chat-topic-chip">Re: {{ thread.last_event_title }}</div>
+            {% endif %}
+            <p class="chat-preview-snippet">
+              {% if thread.last_sender_role == 'admin' %}<strong>You:</strong> {% endif %}{{ thread.last_body }}
+            </p>
+            <div class="chat-preview-footer">
+              <span>{{ thread.last_at_display }}</span>
+              <span class="chat-preview-cta">Open Thread &rarr;</span>
+            </div>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h3>No Member Questions Yet</h3>
+        <p>When members select "Ask Admin a Question" on any event, their separate chat conversations will appear right here.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="band band-cream" id="announcements">
   <div class="container">
     <div class="editorial-split">
       <div>
         <h2 class="display-heading">Send Announcement</h2>
         <p class="section-subtitle" style="margin-bottom: 1.5rem;">
-          Deliver an in-app announcement to every member of {{ club.name }}. Members who are offline will see it next time they sign in.
+          Deliver an announcement to every member of {{ club.name }} in-app{% if smtp_configured %} and directly to their Gmail inbox{% endif %}. Members who are offline will see it next time they sign in.
         </p>
 
         {% if announcements %}

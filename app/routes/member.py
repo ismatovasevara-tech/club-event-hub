@@ -17,6 +17,7 @@ from flask import (
     url_for,
 )
 
+from app.mailer import dispatch_emails
 from app.routes import (
     get_current_utc,
     get_db,
@@ -29,12 +30,14 @@ from app.services import (
     get_unread_notification_count,
     list_current_events,
     list_event_participants,
+    list_member_chat_messages,
     list_my_events,
     list_past_events,
     list_upcoming_events,
     list_user_notifications,
     mark_all_notifications_read,
     mark_notification_read,
+    send_member_question,
     sign_up_for_event,
     withdraw_from_event,
 )
@@ -351,3 +354,90 @@ def notifications_mark_all_read():
     else:
         flash("All notifications are already read.", "info")
     return redirect(url_for("member.notifications"))
+
+
+def _parse_optional_event_id(raw: str | None) -> int | None:
+    if raw and raw.strip().isdigit():
+        return int(raw.strip())
+    return None
+
+
+@member_bp.route("/messages", methods=["GET", "POST"])
+@login_required
+def member_messages():
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    currency = current_app.config["CLUB_CURRENCY"]
+    now_utc = get_current_utc()
+
+    selected_event_id = _parse_optional_event_id(
+        request.form.get("event_id") if request.method == "POST" else request.args.get("event_id")
+    )
+    body_value = ""
+    errors: list[str] = []
+
+    if request.method == "POST":
+        require_valid_csrf()
+        body_value = request.form.get("body", "")
+        try:
+            _msg, email_payload = send_member_question(
+                db,
+                member_id=g.user["id"],
+                body=body_value,
+                event_id=selected_event_id,
+                tz_name=tz_name,
+                now_utc=now_utc,
+            )
+            if email_payload:
+                dispatch_emails(
+                    current_app.config,
+                    recipients=email_payload["recipients"],
+                    subject=email_payload["subject"],
+                    body_text=email_payload["body"],
+                    link_url=email_payload.get("link_path"),
+                )
+            flash("Your question has been sent to the club admin.", "success")
+            if selected_event_id:
+                return redirect(url_for("member.member_messages", event_id=selected_event_id))
+            return redirect(url_for("member.member_messages"))
+        except ServiceError as exc:
+            errors = exc.errors
+
+    # Build deduplicated list of events for the optional question topic selector.
+    selectable_events_map: dict[int, dict] = {}
+    for ev in list_upcoming_events(db, g.user["id"], tz_name, currency, now_utc):
+        selectable_events_map[ev["id"]] = ev
+    for ev in list_my_events(db, g.user["id"], tz_name, currency, now_utc):
+        selectable_events_map.setdefault(ev["id"], ev)
+
+    selected_event = None
+    if selected_event_id is not None:
+        selected_event = selectable_events_map.get(selected_event_id)
+        if selected_event is None:
+            selected_event = get_event_detail(
+                db, selected_event_id, g.user["id"], tz_name, currency, now_utc
+            )
+            if selected_event is not None:
+                selectable_events_map[selected_event["id"]] = selected_event
+
+    messages = list_member_chat_messages(
+        db,
+        g.user["id"],
+        tz_name,
+        mark_read_for="member",
+    )
+    g.unread_chat_count = 0
+
+    status_code = 400 if errors else 200
+    return (
+        render_template(
+            "member/messages.html",
+            messages=messages,
+            selectable_events=list(selectable_events_map.values()),
+            selected_event_id=selected_event["id"] if selected_event else None,
+            selected_event=selected_event,
+            body_value=body_value,
+            errors=errors,
+        ),
+        status_code,
+    )

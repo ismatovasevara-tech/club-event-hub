@@ -39,14 +39,16 @@
           {% endif %}
 
           <div class="form-group">
-            <label class="form-label" for="username">Username</label>
+            <label class="form-label" for="email">Email Address</label>
             <input
               class="form-input"
               type="text"
-              id="username"
-              name="username"
-              value="{{ username }}"
-              autocomplete="username"
+              inputmode="email"
+              id="email"
+              name="email"
+              value="{{ email }}"
+              placeholder="you@gmail.com"
+              autocomplete="email"
               required
               autofocus
             >

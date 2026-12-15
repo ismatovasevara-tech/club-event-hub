@@ -29,7 +29,9 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
 
     username = (args.username or "").strip()
     if not username:
-        username = input("Admin username: ").strip()
+        username = input("Admin email or username: ").strip()
+
+    email = (getattr(args, "email", None) or "").strip() or None
 
     password = args.password
     if password is None:
@@ -44,6 +46,7 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
         user = register_user(
             conn,
             username=username,
+            email=email,
             password=password,
             now_utc=get_now_utc(),
             role="admin",
@@ -73,6 +76,7 @@ def cmd_ensure_admin(_args: argparse.Namespace) -> int:
             return 0
 
         username = os.environ.get("INITIAL_ADMIN_USERNAME", "").strip()
+        email = os.environ.get("INITIAL_ADMIN_EMAIL", "").strip() or None
         password = os.environ.get("INITIAL_ADMIN_PASSWORD", "")
         if not username or not password:
             print("No INITIAL_ADMIN_USERNAME / INITIAL_ADMIN_PASSWORD configured; skipping bootstrap.")
@@ -81,6 +85,7 @@ def cmd_ensure_admin(_args: argparse.Namespace) -> int:
         user = register_user(
             conn,
             username=username,
+            email=email,
             password=password,
             now_utc=get_now_utc(),
             role="admin",
@@ -219,7 +224,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     admin_parser.add_argument(
         "--username",
-        help="Unique username for the admin account.",
+        help="Unique email or username for the admin account.",
+    )
+    admin_parser.add_argument(
+        "--email",
+        help="Optional email address for receiving admin alerts.",
     )
     admin_parser.add_argument(
         "--password",

@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+
+{% block title %}Ask Club Admin — {{ club.name }}{% endblock %}
+
+{% block content %}
+<section class="band band-pink band-fill">
+  <div class="container">
+    <a class="back-link" href="{{ url_for('member.event_detail', event_id=selected_event.id) if selected_event else url_for('member.upcoming_events') }}">
+      &larr; {{ 'Back to ' ~ selected_event.title if selected_event else 'Back to Upcoming Events' }}
+    </a>
+
+    <div class="editorial-split chat-member-layout">
+      <div class="chat-member-info">
+        <h1 class="display-heading">Ask Club Admin</h1>
+        <p class="section-subtitle" style="margin-bottom: 1.25rem;">
+          Have a question about an event schedule, venue, tickets, or accessibility? Send a direct message to the {{ club.name }} organizer.
+        </p>
+
+        {% if selected_event %}
+          <div class="lime-panel" style="margin-bottom: 1.25rem;">
+            <div class="fact-label" style="margin-bottom: 0.25rem;">Asking About Event</div>
+            <h2 class="display-subheading" style="font-size: 1.5rem; margin-bottom: 0.35rem;">
+              <a href="{{ url_for('member.event_detail', event_id=selected_event.id) }}" style="color: inherit; text-decoration: none;">
+                {{ selected_event.title }}
+              </a>
+            </h2>
+            <p style="margin: 0; font-size: 0.9rem; font-weight: 600;">
+              {{ selected_event.date_display }} &middot; {{ selected_event.time_display }} ({{ club.timezone }})<br>
+              {{ selected_event.location }} &middot; {{ selected_event.price_display }}
+            </p>
+          </div>
+        {% endif %}
+
+        <div class="brown-panel">
+          <div style="font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; text-transform: uppercase; margin-bottom: 0.4rem;">
+            Private Support Chat
+          </div>
+          <p style="margin: 0; font-size: 0.9rem; opacity: 0.92;">
+            Your conversation is private between you and the club admins. Replies appear right here, in your Notifications, and in your email inbox when email alerts are active.
+          </p>
+        </div>
+      </div>
+
+      <section class="cream-panel chat-panel-card" aria-labelledby="member-chat-heading">
+        <div class="chat-pane-header">
+          <div>
+            <h2 id="member-chat-heading" class="display-subheading" style="font-size: 1.55rem; margin: 0;">Conversation with Admin</h2>
+            <p style="margin: 0.15rem 0 0; font-size: 0.86rem; color: var(--hc-brown-soft);">
+              Signed in as {{ current_user.email or current_user.username }}
+            </p>
+          </div>
+          <span class="badge badge-role">{{ messages|length }} message{% if messages|length != 1 %}s{% endif %}</span>
+        </div>
+
+        <div class="chat-thread-body" aria-live="polite">
+          {% if messages %}
+            {% for msg in messages %}
+              <div class="chat-bubble {% if msg.sender_role == 'member' %}is-outgoing{% else %}is-incoming{% endif %}">
+                <div class="chat-bubble-meta">
+                  <strong>{{ 'You' if msg.sender_role == 'member' else msg.sender_display }}</strong>
+                  <span>{{ msg.created_at_display }}</span>
+                </div>
+                {% if msg.event_title %}
+                  <a href="{{ url_for('member.event_detail', event_id=msg.event_id) }}" class="chat-topic-chip">
+                    Event: {{ msg.event_title }}
+                  </a>
+                {% endif %}
+                <p class="chat-bubble-text">{{ msg.body }}</p>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="chat-empty-state">
+              <strong>No messages yet.</strong>
+              <p>Ask your first question below and a club organizer will reply here.</p>
+            </div>
+          {% endif %}
+        </div>
+
+        {% if errors %}
+          <div class="alert alert-error" role="alert" style="margin-bottom: 1rem;">
+            <ul>
+              {% for err in errors %}
+                <li>{{ err }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('member.member_messages') }}" class="chat-composer" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="form-group">
+            <label class="form-label" for="chat-event-select">Related Event (Optional)</label>
+            <select id="chat-event-select" name="event_id" class="form-input">
+              <option value="">General club question</option>
+              {% for ev in selectable_events %}
+                <option value="{{ ev.id }}" {% if selected_event_id == ev.id %}selected{% endif %}>
+                  {{ ev.title }} ({{ ev.date_display }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="chat-body">Your Question <span class="required-mark">*</span></label>
+            <textarea
+              id="chat-body"
+              name="body"
+              class="form-textarea"
+              maxlength="2000"
+              placeholder="Write your question for the club admin..."
+              required
+              style="min-height: 100px;"
+            >{{ body_value }}</textarea>
+          </div>
+
+          <div class="form-actions" style="margin-top: 0;">
+            <button type="submit" class="btn btn-primary">Send Message</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+</section>
+{% endblock %}

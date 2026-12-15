@@ -109,6 +109,21 @@
           {% endif %}
         </div>
 
+        {% if current_user.role != 'admin' %}
+          <div class="ask-admin-callout">
+            <div class="ask-admin-callout-copy">
+              <strong>Have a question about this event?</strong>
+              <span>Message the club organizer directly and get a personal reply.</span>
+            </div>
+            <a href="{{ url_for('member.member_messages', event_id=event.id) }}" class="btn btn-secondary btn-sm ask-admin-btn">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 10c0 3.6-3.1 6.5-7 6.5-1.1 0-2.1-.2-3-.6L3 17l1.2-3.2C3.4 12.7 3 11.4 3 10c0-3.6 3.1-6.5 7-6.5s7 2.9 7 6.5z" />
+              </svg>
+              <span>Ask Admin a Question</span>
+            </a>
+          </div>
+        {% endif %}
+
         <div>
           <h2 class="display-subheading" style="font-size: 1.45rem; margin-bottom: 0.45rem;">About This Event</h2>
           {% if event.description %}
@@ -152,9 +167,16 @@
           Confirmed Participants ({{ participants|length }})
         </h3>
         {% if participants %}
-          <ul style="margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; font-weight: 600;">
+          <ul style="margin: 0; padding-left: 1.2rem; display: grid; gap: 0.45rem; font-weight: 600;">
             {% for person in participants %}
-              <li>{{ person.username }} <span style="font-weight: 400; color: var(--hc-brown-soft); font-size: 0.86rem;">&middot; {{ person.registered_at_display }}</span></li>
+              <li>
+                {{ person.display_name }}
+                {% if person.email and person.email != person.display_name %}
+                  <span style="font-weight: 500; color: var(--hc-brown-soft); font-size: 0.85rem;">({{ person.email }})</span>
+                {% endif %}
+                <span style="font-weight: 400; color: var(--hc-brown-soft); font-size: 0.84rem;">&middot; {{ person.registered_at_display }}</span>
+                <a href="{{ url_for('admin.message_thread', member_id=person.id) }}" style="margin-left: 0.4rem; font-size: 0.82rem; font-weight: 700;">Chat</a>
+              </li>
             {% endfor %}
           </ul>
         {% else %}
