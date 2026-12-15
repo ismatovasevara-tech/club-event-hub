@@ -226,6 +226,20 @@ def profile():
                 errors = exc.errors
 
     my_events = list_my_events(db, g.user["id"], tz_name, currency, now_utc)
+    for ev in my_events:
+        parts = (ev.get("date_display") or "").replace(",", "").split()
+        ev["month_short"] = parts[0].upper() if len(parts) >= 1 else ""
+        ev["day_num"] = parts[1].zfill(2) if len(parts) >= 2 else ""
+
+    ticket_event = None
+    ticket_param = request.args.get("ticket")
+    if ticket_param and ticket_param.isdigit():
+        target_id = int(ticket_param)
+        for ev in my_events:
+            if ev["id"] == target_id:
+                ticket_event = ev
+                break
+
     upcoming_count = sum(1 for ev in my_events if ev["display_status"] == "Upcoming")
     unread_count = get_unread_notification_count(db, g.user["id"])
 
@@ -235,6 +249,8 @@ def profile():
             "member/profile.html",
             role_display="Admin" if g.user["role"] == "admin" else "Member",
             member_since=format_timestamp(g.user["created_at"], tz_name),
+            my_events=my_events,
+            ticket_event=ticket_event,
             total_my_events=len(my_events),
             upcoming_my_events=upcoming_count,
             unread_count=unread_count,

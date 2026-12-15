@@ -42,6 +42,89 @@ from app.services import (
 member_bp = Blueprint("member", __name__)
 
 
+_STOP_WORDS = {"the", "and", "for", "with", "club", "event", "at", "in", "of", "to", "a", "an", "on"}
+
+
+def _title_keywords(title: str) -> set[str]:
+    words = [w.strip(".,!?:;-&()").lower() for w in (title or "").split()]
+    return {w for w in words if len(w) >= 3 and w not in _STOP_WORDS}
+
+
+def _attach_catalogue_display_fields(
+    events: list[dict],
+    available_pool: list[dict],
+) -> None:
+    """Attach vintage date parts (day/month) and similar/next-session suggestions for full events."""
+    open_candidates = [
+        ev for ev in available_pool if ev["is_upcoming"] and not ev["is_full"] and not ev["is_registered"]
+    ]
+    for ev in events:
+        # Derive compact day & month tokens from date_display (e.g., "Dec 13, 2026")
+        parts = (ev.get("date_display") or "").replace(",", "").split()
+        ev["month_short"] = parts[0].upper() if len(parts) >= 1 else ""
+        ev["day_num"] = parts[1].zfill(2) if len(parts) >= 2 else ""
+
+        ev["suggested_event"] = None
+        if not (ev["is_upcoming"] and ev["is_full"] and not ev["is_registered"]):
+            continue
+
+        ev_words = _title_keywords(ev["title"])
+        ev_loc = (ev.get("location") or "").strip().lower()
+        best = None
+        best_score = -1
+
+        for cand in open_candidates:
+            if cand["id"] == ev["id"]:
+                continue
+            overlap = len(ev_words & _title_keywords(cand["title"]))
+            same_loc = 1 if ev_loc and ev_loc == (cand.get("location") or "").strip().lower() else 0
+            score = overlap * 2 + same_loc
+            if score > best_score:
+                best_score = score
+                best = cand
+
+        if best is not None:
+            ev["suggested_event"] = {
+                "id": best["id"],
+                "title": best["title"],
+                "date_display": best["date_display"],
+                "time_display": best["time_display"],
+                "remaining_places": best["remaining_places"],
+                "price_display": best["price_display"],
+                "is_similar": best_score > 0,
+            }
+
+
+def _resolve_ticket_event(events: list[dict], ticket_param: str | None) -> dict | None:
+    """Return the signed-in user's confirmed event for the inline Digital Ticket banner."""
+    if not ticket_param or not ticket_param.isdigit():
+        return None
+    target_id = int(ticket_param)
+    for ev in events:
+        if ev["id"] == target_id and ev["is_registered"]:
+            return ev
+    return None
+
+
+def _resolve_sold_out_event(events: list[dict], sold_out_param: str | None) -> dict | None:
+    """Return a full/unavailable event for the top Sold Out + suggestion alert banner."""
+    if not sold_out_param or not sold_out_param.isdigit():
+        return None
+    target_id = int(sold_out_param)
+    for ev in events:
+        if ev["id"] == target_id and ev["is_full"] and not ev["is_registered"]:
+            return ev
+    return None
+
+
+def _count_my_events(conn, user_id: int) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM Registrations WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+    return int(row["cnt"])
+
+
 @member_bp.route("/", methods=["GET"])
 @login_required
 def index():
@@ -51,19 +134,23 @@ def index():
 @member_bp.route("/events/upcoming", methods=["GET"])
 @login_required
 def upcoming_events():
-    events = list_upcoming_events(
-        get_db(),
-        g.user["id"],
-        current_app.config["CLUB_TIMEZONE"],
-        current_app.config["CLUB_CURRENCY"],
-        get_current_utc(),
-    )
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    currency = current_app.config["CLUB_CURRENCY"]
+    now_utc = get_current_utc()
+    events = list_upcoming_events(db, g.user["id"], tz_name, currency, now_utc)
+    _attach_catalogue_display_fields(events, events)
+    ticket_event = _resolve_ticket_event(events, request.args.get("ticket"))
+    sold_out_event = _resolve_sold_out_event(events, request.args.get("sold_out"))
     return render_template(
         "member/events_list.html",
         page_title="Upcoming Events",
-        page_subtitle=f"Scheduled events starting soon, shown in {current_app.config['CLUB_TIMEZONE']} time.",
+        page_subtitle=f"Pick a session and claim your ticket right away ({tz_name} time).",
         active_nav="upcoming",
         events=events,
+        ticket_event=ticket_event,
+        sold_out_event=sold_out_event,
+        my_events_count=_count_my_events(db, g.user["id"]),
         empty_title="No upcoming events yet",
         empty_message="Check back soon for new club activities and workshops.",
     )
@@ -72,19 +159,24 @@ def upcoming_events():
 @member_bp.route("/events/current", methods=["GET"])
 @login_required
 def current_events():
-    events = list_current_events(
-        get_db(),
-        g.user["id"],
-        current_app.config["CLUB_TIMEZONE"],
-        current_app.config["CLUB_CURRENCY"],
-        get_current_utc(),
-    )
+    db = get_db()
+    tz_name = current_app.config["CLUB_TIMEZONE"]
+    currency = current_app.config["CLUB_CURRENCY"]
+    now_utc = get_current_utc()
+    events = list_current_events(db, g.user["id"], tz_name, currency, now_utc)
+    upcoming_pool = list_upcoming_events(db, g.user["id"], tz_name, currency, now_utc)
+    _attach_catalogue_display_fields(events, upcoming_pool)
+    ticket_event = _resolve_ticket_event(events, request.args.get("ticket"))
+    sold_out_event = _resolve_sold_out_event(events, request.args.get("sold_out"))
     return render_template(
         "member/events_list.html",
         page_title="Current Events",
-        page_subtitle=f"Club events taking place today ({current_app.config['CLUB_TIMEZONE']}).",
+        page_subtitle=f"Club sessions taking place today ({tz_name}).",
         active_nav="current",
         events=events,
+        ticket_event=ticket_event,
+        sold_out_event=sold_out_event,
+        my_events_count=_count_my_events(db, g.user["id"]),
         empty_title="No events scheduled for today",
         empty_message="Browse Upcoming Events to reserve a spot for our next gathering.",
     )
@@ -103,19 +195,24 @@ def uploaded_media(category: str, filename: str):
 @member_bp.route("/events/past", methods=["GET"])
 @login_required
 def past_events():
+    db = get_db()
     events = list_past_events(
-        get_db(),
+        db,
         g.user["id"],
         current_app.config["CLUB_TIMEZONE"],
         current_app.config["CLUB_CURRENCY"],
         get_current_utc(),
     )
+    _attach_catalogue_display_fields(events, [])
     return render_template(
         "member/events_list.html",
         page_title="Past Events",
         page_subtitle=f"Completed club events ordered from most recent to oldest ({current_app.config['CLUB_TIMEZONE']}).",
         active_nav="past",
         events=events,
+        ticket_event=None,
+        sold_out_event=None,
+        my_events_count=_count_my_events(db, g.user["id"]),
         empty_title="No past events yet",
         empty_message="Events will appear here after their scheduled start time passes.",
     )
@@ -167,17 +264,29 @@ def event_detail(event_id: int):
 @login_required
 def event_signup(event_id: int):
     require_valid_csrf()
+    signup_succeeded = False
+    is_full_error = False
     try:
         sign_up_for_event(get_db(), event_id, g.user["id"], get_current_utc())
+        signup_succeeded = True
         flash(
-            "You are signed up for this event! It has been added to My Events.",
+            "You are signed up for this event! Your digital ticket is ready below and saved in My Events.",
             "success",
         )
     except ServiceError as exc:
         if exc.status_code == 404:
             abort(404)
+        is_full_error = "full" in exc.message.lower()
         flash(exc.message, "error")
 
+    next_view = request.form.get("return_to")
+    if next_view in ("upcoming", "current"):
+        if signup_succeeded:
+            return redirect(url_for("auth.profile", ticket=event_id) + "#my-tickets")
+        target_endpoint = "member.upcoming_events" if next_view == "upcoming" else "member.current_events"
+        if is_full_error:
+            return redirect(url_for(target_endpoint, sold_out=event_id))
+        return redirect(url_for(target_endpoint))
     return redirect(url_for("member.event_detail", event_id=event_id))
 
 
@@ -197,8 +306,14 @@ def event_withdraw(event_id: int):
         flash(exc.message, "error")
 
     next_view = request.form.get("return_to")
+    if next_view == "profile":
+        return redirect(url_for("auth.profile") + "#my-tickets")
     if next_view == "my_events":
         return redirect(url_for("member.my_events"))
+    if next_view == "upcoming":
+        return redirect(url_for("member.upcoming_events"))
+    if next_view == "current":
+        return redirect(url_for("member.current_events"))
     return redirect(url_for("member.event_detail", event_id=event_id))
 
 

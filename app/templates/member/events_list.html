@@ -3,80 +3,222 @@
 {% block title %}{{ page_title }} — {{ club.name }}{% endblock %}
 
 {% block content %}
-<section class="band band-pink band-fill">
+<div class="club-marquee" aria-hidden="true" data-marquee>
+  <div class="club-marquee-track">
+    {% for _ in range(2) %}
+      <div class="club-marquee-group">
+        <span class="marquee-word">{{ club.name }}</span>
+        <svg class="marquee-star" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 0l2.2 5.8L16 8l-5.8 2.2L8 16l-2.2-5.8L0 8l5.8-2.2z"/></svg>
+        <span class="marquee-word marquee-accent-lime">{{ page_title }}</span>
+        <svg class="marquee-star" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 0l2.2 5.8L16 8l-5.8 2.2L8 16l-2.2-5.8L0 8l5.8-2.2z"/></svg>
+        {% if events %}
+          {% for ev in events[:3] %}
+            <span class="marquee-word">{{ ev.day_num }} {{ ev.month_short }} &middot; {{ ev.title }}</span>
+            <svg class="marquee-star marquee-star-pink" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 0l2.2 5.8L16 8l-5.8 2.2L8 16l-2.2-5.8L0 8l5.8-2.2z"/></svg>
+          {% endfor %}
+        {% else %}
+          <span class="marquee-word marquee-accent-pink">Instant Digital Tickets in My Profile</span>
+          <svg class="marquee-star marquee-star-pink" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 0l2.2 5.8L16 8l-5.8 2.2L8 16l-2.2-5.8L0 8l5.8-2.2z"/></svg>
+        {% endif %}
+        <span class="marquee-word">{{ club.timezone }}</span>
+        <svg class="marquee-star" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 0l2.2 5.8L16 8l-5.8 2.2L8 16l-2.2-5.8L0 8l5.8-2.2z"/></svg>
+      </div>
+    {% endfor %}
+  </div>
+</div>
+
+<section class="band band-pink band-fill posters-catalogue-band">
   <div class="container">
-    <div class="section-header">
+    {% if sold_out_event %}
+      <section class="soldout-banner" role="alert" aria-labelledby="soldout-heading">
+        <div class="soldout-banner-main">
+          <div class="soldout-title-row">
+            <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 3L2 17h16L10 3z" />
+              <path d="M10 8v4" />
+              <circle cx="10" cy="14.5" r="0.6" fill="currentColor" />
+            </svg>
+            <h2 id="soldout-heading" class="soldout-heading">Tickets Sold Out for {{ sold_out_event.title }}</h2>
+          </div>
+          {% if sold_out_event.suggested_event %}
+            <p class="soldout-copy">
+              No places are left for that session. Try our next available option:
+              <strong>{{ sold_out_event.suggested_event.title }}</strong>
+              ({{ sold_out_event.suggested_event.date_display }} at {{ sold_out_event.suggested_event.time_display }},
+              {{ sold_out_event.suggested_event.remaining_places }} place{% if sold_out_event.suggested_event.remaining_places != 1 %}s{% endif %} open).
+            </p>
+            <div class="ticket-actions">
+              <form method="post" action="{{ url_for('member.event_signup', event_id=sold_out_event.suggested_event.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="return_to" value="{{ active_nav }}">
+                <button type="submit" class="btn btn-lime btn-sm">Sign Up for Next Session</button>
+              </form>
+              <a href="{{ url_for('member.event_detail', event_id=sold_out_event.suggested_event.id) }}" class="btn btn-secondary btn-sm">View Next Session</a>
+            </div>
+          {% else %}
+            <p class="soldout-copy">
+              All upcoming sessions are currently full. Check back soon or review your tickets in <a href="{{ url_for('auth.profile') }}#my-tickets">My Profile</a>.
+            </p>
+          {% endif %}
+        </div>
+      </section>
+    {% endif %}
+
+    <div class="section-header catalogue-header">
       <div>
         <h1 class="display-heading">{{ page_title }}</h1>
         <p class="section-subtitle">{{ page_subtitle }}</p>
       </div>
+
       {% if current_user.role == 'admin' and active_nav in ('upcoming', 'current') %}
-        <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-primary">Create Event</a>
+        <div class="catalogue-header-actions">
+          <a href="{{ url_for('admin.create_event_view') }}" class="btn btn-lime">Create Event</a>
+        </div>
       {% endif %}
     </div>
 
     {% if events %}
       <div class="events-grid">
         {% for event in events %}
-          <article class="event-card">
-            <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="event-card-media" aria-label="View {{ event.title }}">
-              {% if event.image_url %}
-                <img src="{{ event.image_url }}" alt="{{ event.title }}" loading="lazy">
-              {% else %}
-                <div class="event-placeholder" aria-hidden="true">
-                  <span class="event-placeholder-mark">{{ club.logo_mark }}</span>
-                  <span class="event-placeholder-sub">{{ club.name }}</span>
-                </div>
-              {% endif %}
-            </a>
+          <article class="poster-card reveal-card" id="event-{{ event.id }}" style="--card-index: {{ loop.index0 }};">
+            <div class="poster-card-inner">
+              <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="event-card-media" aria-label="View {{ event.title }}">
+                {% if event.image_url %}
+                  <img src="{{ event.image_url }}" alt="{{ event.title }}" loading="lazy" class="poster-img">
+                {% else %}
+                  <div class="event-placeholder" aria-hidden="true">
+                    <span class="event-placeholder-mark">{{ club.logo_mark }}</span>
+                    <span class="event-placeholder-sub">{{ club.name }}</span>
+                  </div>
+                {% endif %}
 
-            <div class="event-card-body">
-              {% if event.is_registered or event.is_full or event.is_past %}
-                <div class="badge-group">
-                  {% if event.is_registered %}
-                    <span class="badge badge-registered">Signed Up</span>
-                  {% endif %}
-                  {% if event.is_upcoming and event.is_full %}
-                    <span class="badge badge-full">Full</span>
-                  {% elif event.is_past %}
-                    <span class="badge badge-past">Past</span>
-                  {% endif %}
-                </div>
-              {% endif %}
+                {% if event.day_num %}
+                  <span class="poster-date-stamp" aria-hidden="true">
+                    <span class="poster-date-day">{{ event.day_num }}</span>
+                    <span class="poster-date-month">{{ event.month_short }}</span>
+                  </span>
+                {% endif %}
 
-              <h2 class="event-card-title">
-                <a href="{{ url_for('member.event_detail', event_id=event.id) }}">{{ event.title }}</a>
-              </h2>
+                {% if event.is_past %}
+                  <span class="poster-ribbon poster-ribbon-past">Past</span>
+                {% elif event.is_registered %}
+                  <span class="poster-ribbon poster-ribbon-ticket">Ticket Ready</span>
+                {% elif event.is_full %}
+                  <span class="poster-ribbon poster-ribbon-full">Sold Out</span>
+                {% else %}
+                  <span class="poster-ribbon poster-ribbon-open">Register</span>
+                {% endif %}
+              </a>
 
-              <dl class="event-meta">
-                <div class="event-meta-row">
-                  <dt class="event-meta-label">Date &amp; time</dt>
-                  <dd class="event-meta-value">{{ event.date_display }} &middot; {{ event.time_display }}</dd>
-                </div>
-                <div class="event-meta-row">
-                  <dt class="event-meta-label">Location</dt>
-                  <dd class="event-meta-value">{{ event.location }}</dd>
-                </div>
-                <div class="event-meta-row">
-                  <dt class="event-meta-label">Price</dt>
-                  <dd class="event-meta-value">{{ event.price_display }}</dd>
-                </div>
-                <div class="event-meta-row">
-                  <dt class="event-meta-label">Places</dt>
-                  <dd class="event-meta-value">
-                    {% if event.is_upcoming %}
-                      {{ event.remaining_places }} of {{ event.capacity }} remaining
-                    {% else %}
-                      {{ event.registered_count }} of {{ event.capacity }} attended
+              <div class="event-card-body">
+                {% if event.is_registered or event.is_full or event.is_past %}
+                  <div class="badge-group">
+                    {% if event.is_registered %}
+                      <span class="badge badge-registered">Signed Up</span>
                     {% endif %}
-                  </dd>
-                </div>
-              </dl>
+                    {% if event.is_upcoming and event.is_full %}
+                      <span class="badge badge-full">Full</span>
+                    {% elif event.is_past %}
+                      <span class="badge badge-past">Past</span>
+                    {% endif %}
+                  </div>
+                {% endif %}
 
-              <div class="event-card-actions">
-                <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-primary btn-block">
-                  View Event
-                </a>
+                <h2 class="event-card-title">
+                  <a href="{{ url_for('member.event_detail', event_id=event.id) }}">{{ event.title }}</a>
+                </h2>
+
+                <dl class="event-meta">
+                  <div class="event-meta-row">
+                    <dt class="event-meta-label">Date &amp; time</dt>
+                    <dd class="event-meta-value">{{ event.date_display }} &middot; {{ event.time_display }}</dd>
+                  </div>
+                  <div class="event-meta-row">
+                    <dt class="event-meta-label">Location</dt>
+                    <dd class="event-meta-value">{{ event.location }}</dd>
+                  </div>
+                  <div class="event-meta-row">
+                    <dt class="event-meta-label">Price</dt>
+                    <dd class="event-meta-value">{{ event.price_display }}</dd>
+                  </div>
+                  <div class="event-meta-row">
+                    <dt class="event-meta-label">Places</dt>
+                    <dd class="event-meta-value">
+                      {% if event.is_upcoming %}
+                        {{ event.remaining_places }} of {{ event.capacity }} remaining
+                      {% else %}
+                        {{ event.registered_count }} of {{ event.capacity }} attended
+                      {% endif %}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div class="event-card-actions">
+                  {% if event.is_upcoming %}
+                    {% if event.is_registered %}
+                      <div class="card-action-pair">
+                        <a href="{{ url_for('auth.profile', ticket=event.id) }}#my-tickets" class="btn btn-lime btn-sm">
+                          View Ticket
+                        </a>
+                        <form method="post" action="{{ url_for('member.event_withdraw', event_id=event.id) }}">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                          <input type="hidden" name="return_to" value="{{ active_nav }}">
+                          <button type="submit" class="btn btn-outline-danger btn-sm btn-block">Withdraw</button>
+                        </form>
+                      </div>
+                      <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                        View Event
+                      </a>
+                    {% elif event.is_full %}
+                      <div class="next-session-callout" role="region" aria-label="Next available session suggestion">
+                        <div class="next-session-eyebrow">
+                          {% if event.suggested_event and event.suggested_event.is_similar %}
+                            Tickets Sold Out &middot; Similar Session Open
+                          {% else %}
+                            Tickets Sold Out &middot; Try Next Session
+                          {% endif %}
+                        </div>
+                        {% if event.suggested_event %}
+                          <div class="next-session-title">{{ event.suggested_event.title }}</div>
+                          <div class="next-session-meta">
+                            {{ event.suggested_event.date_display }} &middot; {{ event.suggested_event.time_display }}
+                            &middot; {{ event.suggested_event.remaining_places }} place{% if event.suggested_event.remaining_places != 1 %}s{% endif %} left
+                          </div>
+                          <div class="next-session-actions">
+                            <form method="post" action="{{ url_for('member.event_signup', event_id=event.suggested_event.id) }}">
+                              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                              <input type="hidden" name="return_to" value="{{ active_nav }}">
+                              <button type="submit" class="btn btn-primary btn-sm">Sign Up</button>
+                            </form>
+                            <a href="{{ url_for('member.event_detail', event_id=event.suggested_event.id) }}" class="btn btn-secondary btn-sm">
+                              View Next Session
+                            </a>
+                          </div>
+                        {% else %}
+                          <div class="next-session-meta">
+                            All upcoming sessions are currently full. Check back soon or review your tickets in <a href="{{ url_for('auth.profile') }}#my-tickets">My Profile</a>.
+                          </div>
+                        {% endif %}
+                      </div>
+                      <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                        View Event
+                      </a>
+                    {% else %}
+                      <form method="post" action="{{ url_for('member.event_signup', event_id=event.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="return_to" value="{{ active_nav }}">
+                        <button type="submit" class="btn btn-pink-pop btn-block">Sign Up</button>
+                      </form>
+                      <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-secondary btn-sm btn-block">
+                        View Event
+                      </a>
+                    {% endif %}
+                  {% else %}
+                    <a href="{{ url_for('member.event_detail', event_id=event.id) }}" class="btn btn-primary btn-block">
+                      View Event
+                    </a>
+                  {% endif %}
+                </div>
               </div>
             </div>
           </article>

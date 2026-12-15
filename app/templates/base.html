@@ -26,43 +26,75 @@
       <div class="header-top">
         <a class="club-title-link" href="{{ url_for('member.upcoming_events') if current_user else url_for('auth.login') }}">
           <span class="club-title">{{ club.name }}</span>
+          <svg class="horizon-emblem" viewBox="0 0 28 18" width="24" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 15h24" />
+            <path class="sun-arc" d="M7 15a7 7 0 0 1 14 0" />
+            <path class="sun-ray" d="M14 2v3" />
+            <path class="sun-ray" d="M6.2 6.2l2.1 2.1" />
+            <path class="sun-ray" d="M21.8 6.2l-2.1 2.1" />
+          </svg>
         </a>
 
         {% if current_user %}
-        <nav class="account-nav-desktop" aria-label="Account navigation">
-          <a href="{{ url_for('auth.profile') }}" class="account-link {% if request.endpoint == 'auth.profile' %}is-active{% endif %}">
-            My Profile
+        <div class="header-right-group">
+          <nav class="account-nav-desktop" aria-label="Account navigation">
+            <a
+              href="{{ url_for('member.notifications') }}"
+              class="account-link {% if request.endpoint == 'member.notifications' %}is-active{% endif %}"
+              {% if request.endpoint == 'member.notifications' %}aria-current="page"{% endif %}
+            >
+              <span>Notifications</span>
+              {% if unread_notifications > 0 %}
+                <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
+              {% endif %}
+            </a>
+            {% if current_user.role == 'admin' %}
+            <a
+              href="{{ url_for('admin.dashboard') }}"
+              class="account-link account-link-admin {% if request.blueprint == 'admin' %}is-active{% endif %}"
+              {% if request.blueprint == 'admin' %}aria-current="page"{% endif %}
+            >
+              Admin Dashboard
+            </a>
+            {% endif %}
+          </nav>
+
+          <a
+            href="{{ url_for('auth.profile') }}"
+            class="profile-header-btn {% if request.endpoint == 'auth.profile' %}is-active{% endif %}"
+            {% if request.endpoint == 'auth.profile' %}aria-current="page"{% endif %}
+          >
+            <span class="profile-avatar-dot" aria-hidden="true">
+              {% if current_user.first_name %}
+                {{ current_user.first_name[:1]|upper }}
+              {% else %}
+                {{ current_user.username[:1]|upper }}
+              {% endif %}
+            </span>
+            <span>My Profile</span>
           </a>
-          <a href="{{ url_for('member.my_events') }}" class="account-link {% if request.endpoint == 'member.my_events' %}is-active{% endif %}">
-            My Events
-          </a>
-          <a href="{{ url_for('member.notifications') }}" class="account-link {% if request.endpoint == 'member.notifications' %}is-active{% endif %}">
-            <span>Notifications</span>
+
+          <button
+            type="button"
+            id="account-menu-toggle"
+            class="menu-toggle-btn"
+            aria-expanded="false"
+            aria-controls="mobile-account-drawer"
+            aria-label="Toggle navigation menu"
+          >
+            <svg class="menu-icon-svg" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M3 5h14" />
+              <path d="M3 10h14" />
+              <path d="M3 15h14" />
+            </svg>
+            <span>Menu</span>
             {% if unread_notifications > 0 %}
               <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
             {% endif %}
-          </a>
-          {% if current_user.role == 'admin' %}
-          <a href="{{ url_for('admin.dashboard') }}" class="account-link account-link-admin {% if request.blueprint == 'admin' %}is-active{% endif %}">
-            Admin Dashboard
-          </a>
-          {% endif %}
-        </nav>
-
-        <button
-          type="button"
-          id="account-menu-toggle"
-          class="menu-toggle-btn"
-          aria-expanded="false"
-          aria-controls="mobile-account-drawer"
-        >
-          <span>Menu</span>
-          {% if unread_notifications > 0 %}
-            <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
-          {% endif %}
-        </button>
+          </button>
+        </div>
         {% else %}
-        <nav class="guest-nav" aria-label="Account access" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+        <nav class="guest-nav" aria-label="Account access">
           <a href="{{ url_for('auth.login') }}" class="account-link {% if request.endpoint == 'auth.login' %}is-active{% endif %}">
             Log In
           </a>
@@ -75,21 +107,51 @@
 
       {% if current_user %}
       <nav id="mobile-account-drawer" class="mobile-account-drawer" aria-label="Mobile account navigation">
-        <a href="{{ url_for('auth.profile') }}" class="account-link {% if request.endpoint == 'auth.profile' %}is-active{% endif %}">
-          My Profile
+        <a
+          href="{{ url_for('auth.profile') }}#my-tickets"
+          class="mobile-drawer-item {% if request.endpoint == 'auth.profile' %}is-active{% endif %}"
+        >
+          <span>
+            <strong>My Profile &amp; My Events</strong>
+            <span class="mobile-drawer-sub">Digital tickets, registered &amp; attended events</span>
+          </span>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 8h10" />
+            <path d="M9 4l4 4-4 4" />
+          </svg>
         </a>
-        <a href="{{ url_for('member.my_events') }}" class="account-link {% if request.endpoint == 'member.my_events' %}is-active{% endif %}">
-          My Events
-        </a>
-        <a href="{{ url_for('member.notifications') }}" class="account-link {% if request.endpoint == 'member.notifications' %}is-active{% endif %}">
-          <span>Notifications</span>
+        <a
+          href="{{ url_for('member.notifications') }}"
+          class="mobile-drawer-item {% if request.endpoint == 'member.notifications' %}is-active{% endif %}"
+          {% if request.endpoint == 'member.notifications' %}aria-current="page"{% endif %}
+        >
+          <span>
+            <strong>Notifications</strong>
+            <span class="mobile-drawer-sub">Club updates &amp; event changes</span>
+          </span>
           {% if unread_notifications > 0 %}
             <span class="unread-pill" aria-label="{{ unread_notifications }} unread">{{ unread_notifications }}</span>
+          {% else %}
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 8h10" />
+              <path d="M9 4l4 4-4 4" />
+            </svg>
           {% endif %}
         </a>
         {% if current_user.role == 'admin' %}
-        <a href="{{ url_for('admin.dashboard') }}" class="account-link account-link-admin {% if request.blueprint == 'admin' %}is-active{% endif %}">
-          Admin Dashboard
+        <a
+          href="{{ url_for('admin.dashboard') }}"
+          class="mobile-drawer-item mobile-drawer-admin {% if request.blueprint == 'admin' %}is-active{% endif %}"
+          {% if request.blueprint == 'admin' %}aria-current="page"{% endif %}
+        >
+          <span>
+            <strong>Admin Dashboard</strong>
+            <span class="mobile-drawer-sub">Create, edit &amp; manage club events</span>
+          </span>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 8h10" />
+            <path d="M9 4l4 4-4 4" />
+          </svg>
         </a>
         {% endif %}
       </nav>
